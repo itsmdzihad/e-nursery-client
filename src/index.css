@@ -198,8 +198,11 @@
     width: 76px;
     height: 34px;
     border-radius: 100% 0 100% 0;
-    background:
-      linear-gradient(135deg, rgba(99, 216, 87, 0.95), rgba(23, 63, 45, 0.95));
+    background: linear-gradient(
+      135deg,
+      rgba(99, 216, 87, 0.95),
+      rgba(23, 63, 45, 0.95)
+    );
     box-shadow: inset 12px -8px 0 rgba(255, 255, 255, 0.18);
     pointer-events: none;
   }
