@@ -5,7 +5,9 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   UserCog,
@@ -27,23 +29,53 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAdminCatalog } from "@/context/adminCatalogStore";
+import {
+  extractApiErrorMessage,
+  useGetMyProfileQuery,
+  useResendOtpMutation,
+  useResetPasswordMutation,
+  useSendResetPasswordOtpMutation,
+  useUpdateMyProfileMutation,
+  useVerifyOtpMutation,
+} from "@/store/features/auth/authApi";
+import { selectCurrentUser } from "@/store/features/auth/authSlice";
+import { useAppSelector } from "@/store/hooks";
 
 const AdminProfilePage: React.FC = () => {
   const { adminProfile, updateAdminProfile } = useAdminCatalog();
   const { theme, toggleTheme } = useTheme();
+  const currentUser = useAppSelector(selectCurrentUser);
 
-  const [name, setName] = useState(adminProfile.name);
-  const [email, setEmail] = useState(adminProfile.email);
-  const [phone, setPhone] = useState(adminProfile.phone);
-  const [avatar, setAvatar] = useState(adminProfile.avatar);
-  const [profileSaved, setProfileSaved] = useState(false);
+  const { data: profileRes, isFetching: isFetchingProfile } =
+    useGetMyProfileQuery();
+  const liveUser = profileRes?.data ?? currentUser;
 
-  const [otpSent, setOtpSent] = useState(false);
+  const [updateMyProfile, { isLoading: isUpdatingProfile }] =
+    useUpdateMyProfileMutation();
+  const [sendResetOtp, { isLoading: isSendingOtp }] =
+    useSendResetPasswordOtpMutation();
+  const [verifyOtp, { isLoading: isVerifyingOtp }] = useVerifyOtpMutation();
+  const [resendOtp, { isLoading: isResendingOtp }] = useResendOtpMutation();
+  const [resetPassword, { isLoading: isResettingPassword }] =
+    useResetPasswordMutation();
+
+  const [name, setName] = useState(liveUser?.name ?? "");
+  const [avatarPreview, setAvatarPreview] = useState(liveUser?.avatar ?? "");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [profileFeedback, setProfileFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [securityStep, setSecurityStep] = useState<
+    "request" | "verify" | "change"
+  >("request");
+  const [otp, setOtp] = useState("");
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
-  const [passwordMsg, setPasswordMsg] = useState<{
+  const [securityFeedback, setSecurityFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
@@ -60,66 +92,175 @@ const AdminProfilePage: React.FC = () => {
   const [prefsSaved, setPrefsSaved] = useState(false);
 
   useEffect(() => {
-    setName(adminProfile.name);
-    setEmail(adminProfile.email);
-    setPhone(adminProfile.phone);
-    setAvatar(adminProfile.avatar);
+    if (liveUser) {
+      setName(liveUser.name);
+      setAvatarPreview(liveUser.avatar ?? "");
+      setAvatarFile(null);
+    }
+  }, [liveUser]);
+
+  useEffect(() => {
     setLowStockThreshold(adminProfile.lowStockThreshold);
     setEmailOrderAlerts(adminProfile.emailOrderAlerts);
     setEmailPaymentAlerts(adminProfile.emailPaymentAlerts);
   }, [adminProfile]);
 
-  const initials = adminProfile.name
+  const displayName = liveUser?.name || "Admin";
+  const displayEmail = liveUser?.email || "";
+  const initials = displayName
     .split(" ")
     .map((part) => part[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
-    updateAdminProfile({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      avatar,
-    });
-    setProfileSaved(true);
-    setTimeout(() => setProfileSaved(false), 2500);
+    setProfileFeedback(null);
+
+    if (!name.trim()) {
+      setProfileFeedback({
+        type: "error",
+        text: "Display name is required.",
+      });
+      return;
+    }
+
+    try {
+      const res = await updateMyProfile({
+        name: name.trim(),
+        avatarFile,
+      }).unwrap();
+      setAvatarFile(null);
+      setProfileFeedback({
+        type: "success",
+        text: res?.message || "Profile updated successfully.",
+      });
+    } catch (err) {
+      setProfileFeedback({
+        type: "error",
+        text: extractApiErrorMessage(err, "Failed to update profile."),
+      });
+    }
   };
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const handleRequestResetOtp = async () => {
+    setSecurityFeedback(null);
+    try {
+      const res = await sendResetOtp().unwrap();
+      setSecurityStep("verify");
+      setSecurityFeedback({
+        type: "success",
+        text:
+          res?.message ||
+          "A verification OTP has been sent to your admin email.",
+      });
+    } catch (err) {
+      setSecurityFeedback({
+        type: "error",
+        text: extractApiErrorMessage(err, "Could not send password reset OTP."),
+      });
+    }
+  };
+
+  const handleVerifyResetOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSecurityFeedback(null);
+    if (!otp.trim() || !displayEmail) {
+      setSecurityFeedback({
+        type: "error",
+        text: "Enter the OTP sent to your email.",
+      });
+      return;
+    }
+
+    try {
+      const res = await verifyOtp({
+        email: displayEmail,
+        otp: otp.trim(),
+        purpose: "RESET_PASSWORD",
+      }).unwrap();
+      setSecurityStep("change");
+      setOtp("");
+      setSecurityFeedback({
+        type: "success",
+        text:
+          res?.message ||
+          "OTP verified. You can now set your new password below.",
+      });
+    } catch (err) {
+      setSecurityFeedback({
+        type: "error",
+        text: extractApiErrorMessage(err, "Invalid or expired OTP code."),
+      });
+    }
+  };
+
+  const handleResendResetOtp = async () => {
+    if (!displayEmail) return;
+    setSecurityFeedback(null);
+    try {
+      const res = await resendOtp({
+        email: displayEmail,
+        purpose: "RESET_PASSWORD",
+      }).unwrap();
+      setSecurityFeedback({
+        type: "success",
+        text: res?.message || "OTP resent. Please check your inbox.",
+      });
+    } catch (err) {
+      setSecurityFeedback({
+        type: "error",
+        text: extractApiErrorMessage(err, "Could not resend OTP."),
+      });
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityFeedback(null);
+
     if (!oldPassword || !newPassword) {
-      setPasswordMsg({
+      setSecurityFeedback({
         type: "error",
         text: "Enter both your current and new password.",
       });
       return;
     }
     if (newPassword.length < 5) {
-      setPasswordMsg({
+      setSecurityFeedback({
         type: "error",
         text: "New password must be at least 5 characters.",
       });
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordMsg({
+      setSecurityFeedback({
         type: "error",
         text: "New password and confirmation do not match.",
       });
       return;
     }
 
-    setOldPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setPasswordMsg({
-      type: "success",
-      text: "Password updated in local UI preview.",
-    });
+    try {
+      const res = await resetPassword({
+        oldPassword,
+        newPassword,
+      }).unwrap();
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setSecurityStep("request");
+      setSecurityFeedback({
+        type: "success",
+        text: res?.message || "Password changed successfully.",
+      });
+    } catch (err) {
+      setSecurityFeedback({
+        type: "error",
+        text: extractApiErrorMessage(err, "Failed to update password."),
+      });
+    }
   };
 
   const handleSavePreferences = (e: React.FormEvent) => {
@@ -140,18 +281,18 @@ const AdminProfilePage: React.FC = () => {
           Profile &amp; Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage your admin account details, security password, and dashboard
-          preferences.
+          Manage your admin account profile, OTP-verified password security, and
+          dashboard theme preferences.
         </p>
       </div>
 
       <Card>
         <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            {adminProfile.avatar ? (
+            {liveUser?.avatar ? (
               <img
-                src={adminProfile.avatar}
-                alt={adminProfile.name}
+                src={liveUser.avatar}
+                alt={displayName}
                 className="h-16 w-16 rounded-full border-2 border-primary/40 object-cover"
               />
             ) : (
@@ -163,27 +304,32 @@ const AdminProfilePage: React.FC = () => {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-bold text-foreground">
-                  {adminProfile.name}
+                  {displayName}
                 </h2>
                 <Badge variant="default">
                   <ShieldCheck className="h-3 w-3" />
-                  {adminProfile.role}
+                  {liveUser?.role ?? "ADMIN"}
                 </Badge>
                 <Badge
-                  variant={adminProfile.isVerified ? "success" : "warning"}
+                  variant={liveUser?.isVerified ? "success" : "warning"}
                 >
-                  {adminProfile.isVerified ? "Verified" : "Unverified"}
+                  {liveUser?.isVerified ? "Verified" : "Unverified"}
                 </Badge>
               </div>
-              <p className="text-sm text-muted-foreground">
-                {adminProfile.email} · {adminProfile.phone || "No phone added"}
-              </p>
+              <p className="text-sm text-muted-foreground">{displayEmail}</p>
             </div>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Last updated {new Date(adminProfile.updatedAt).toLocaleDateString()}
-          </p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {isFetchingProfile && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            )}
+            <span>
+              {liveUser?.updatedAt
+                ? `Updated ${new Date(liveUser.updatedAt).toLocaleDateString()}`
+                : "Synced with backend"}
+            </span>
+          </div>
         </CardContent>
       </Card>
 
@@ -208,7 +354,7 @@ const AdminProfilePage: React.FC = () => {
             <CardHeader>
               <CardTitle className="text-lg">Admin Information</CardTitle>
               <CardDescription>
-                Update your display name, contact phone, and profile photo from
+                Update your display name and upload a profile photo directly from
                 your computer.
               </CardDescription>
             </CardHeader>
@@ -217,8 +363,11 @@ const AdminProfilePage: React.FC = () => {
                 <div className="space-y-2">
                   <Label>Profile Photo</Label>
                   <SingleImageUpload
-                    value={avatar}
-                    onChange={setAvatar}
+                    value={avatarPreview}
+                    onChange={(nextPreview, file) => {
+                      setAvatarPreview(nextPreview);
+                      setAvatarFile(file ?? null);
+                    }}
                     label="Upload profile photo from PC"
                   />
                 </div>
@@ -231,40 +380,47 @@ const AdminProfilePage: React.FC = () => {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       className="h-10 text-sm"
+                      required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="admin-phone">Phone Number</Label>
+                    <Label htmlFor="admin-email">Email Address</Label>
                     <Input
-                      id="admin-phone"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="h-10 text-sm"
+                      id="admin-email"
+                      type="email"
+                      value={displayEmail}
+                      disabled
+                      className="h-10 text-sm opacity-75"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="admin-email">Email Address *</Label>
-                  <Input
-                    id="admin-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="h-10 text-sm"
-                  />
-                </div>
+                {profileFeedback && (
+                  <p
+                    className={
+                      profileFeedback.type === "error"
+                        ? "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+                        : "flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
+                    }
+                  >
+                    {profileFeedback.type === "success" && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    )}
+                    {profileFeedback.text}
+                  </p>
+                )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  {profileSaved ? (
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Profile changes saved
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  <Button type="submit">Save Profile</Button>
+                <div className="flex justify-end pt-1">
+                  <Button
+                    type="submit"
+                    disabled={isUpdatingProfile}
+                    className="gap-2"
+                  >
+                    {isUpdatingProfile && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    {isUpdatingProfile ? "Saving..." : "Save Profile"}
+                  </Button>
                 </div>
               </form>
             </CardContent>
@@ -272,16 +428,129 @@ const AdminProfilePage: React.FC = () => {
         </TabsContent>
 
         <TabsContent value="security">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Change Password</CardTitle>
-                <CardDescription>
-                  Update your admin login password.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handlePasswordSubmit} className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">
+                Change Password (OTP Verified)
+              </CardTitle>
+              <CardDescription>
+                Step 1: Request an OTP to {displayEmail} → Step 2: Verify OTP →
+                Step 3: Set your new password.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={securityStep === "request" ? "default" : "success"}
+                >
+                  1. Request OTP
+                </Badge>
+                <Badge
+                  variant={
+                    securityStep === "verify"
+                      ? "default"
+                      : securityStep === "change"
+                        ? "success"
+                        : "outline"
+                  }
+                >
+                  2. Verify OTP
+                </Badge>
+                <Badge
+                  variant={securityStep === "change" ? "default" : "outline"}
+                >
+                  3. Update Password
+                </Badge>
+              </div>
+
+              {securityFeedback && (
+                <div
+                  className={
+                    securityFeedback.type === "error"
+                      ? "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs font-medium text-destructive"
+                      : "flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs font-medium text-primary"
+                  }
+                >
+                  {securityFeedback.type === "success" && (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>{securityFeedback.text}</span>
+                </div>
+              )}
+
+              {securityStep === "request" && (
+                <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4">
+                  <p className="text-sm text-muted-foreground">
+                    For security, changing your password requires a one-time
+                    verification code sent to{" "}
+                    <span className="font-semibold text-foreground">
+                      {displayEmail}
+                    </span>
+                    .
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => void handleRequestResetOtp()}
+                    disabled={isSendingOtp}
+                    className="gap-2"
+                  >
+                    {isSendingOtp && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    {isSendingOtp ? "Sending OTP..." : "Send Verification OTP"}
+                  </Button>
+                </div>
+              )}
+
+              {securityStep === "verify" && (
+                <form
+                  onSubmit={handleVerifyResetOtp}
+                  className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4"
+                >
+                  <div className="space-y-2">
+                    <Label htmlFor="reset-otp">Verification OTP *</Label>
+                    <Input
+                      id="reset-otp"
+                      inputMode="numeric"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      placeholder="Enter 6-digit OTP"
+                      className="h-10 max-w-xs font-mono text-sm tracking-widest"
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="submit"
+                      disabled={isVerifyingOtp}
+                      className="gap-2"
+                    >
+                      {isVerifyingOtp && (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                      {isVerifyingOtp ? "Verifying..." : "Verify OTP"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isResendingOtp}
+                      onClick={() => void handleResendResetOtp()}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${isResendingOtp ? "animate-spin" : ""}`}
+                      />
+                      Resend OTP
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {securityStep === "change" && (
+                <form
+                  onSubmit={handlePasswordSubmit}
+                  className="max-w-md space-y-4"
+                >
                   <div className="space-y-2">
                     <Label htmlFor="old-password">Current Password</Label>
                     <div className="relative">
@@ -291,6 +560,7 @@ const AdminProfilePage: React.FC = () => {
                         value={oldPassword}
                         onChange={(e) => setOldPassword(e.target.value)}
                         className="h-10 pr-10 text-sm"
+                        required
                       />
                       <button
                         type="button"
@@ -315,6 +585,7 @@ const AdminProfilePage: React.FC = () => {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="h-10 text-sm"
+                      required
                     />
                   </div>
 
@@ -328,61 +599,24 @@ const AdminProfilePage: React.FC = () => {
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="h-10 text-sm"
+                      required
                     />
                   </div>
 
-                  {passwordMsg && (
-                    <p
-                      className={
-                        passwordMsg.type === "error"
-                          ? "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
-                          : "rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
-                      }
-                    >
-                      {passwordMsg.text}
-                    </p>
-                  )}
-
-                  <Button type="submit" className="w-full">
-                    Update Password
+                  <Button
+                    type="submit"
+                    disabled={isResettingPassword}
+                    className="gap-2"
+                  >
+                    {isResettingPassword && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    {isResettingPassword ? "Updating..." : "Update Password"}
                   </Button>
                 </form>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">
-                  Password Reset Verification
-                </CardTitle>
-                <CardDescription>
-                  Request a one-time verification code to {adminProfile.email}.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="rounded-xl border border-border bg-secondary/40 p-4 text-xs leading-relaxed text-muted-foreground">
-                  Before resetting credentials via OTP, request a 6-digit code
-                  to your verified admin inbox.
-                </div>
-
-                {otpSent && (
-                  <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs font-medium text-primary">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    Preview OTP request triggered for {adminProfile.email}.
-                  </div>
-                )}
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setOtpSent(true)}
-                  className="w-full"
-                >
-                  {otpSent ? "Resend Password Reset OTP" : "Request Reset OTP"}
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="preferences">

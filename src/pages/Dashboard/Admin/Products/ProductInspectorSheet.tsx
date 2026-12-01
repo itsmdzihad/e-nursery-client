@@ -1,5 +1,5 @@
-import React from "react";
-import { Layers, Package, Trash2 } from "lucide-react";
+import React, { useState } from "react";
+import { Layers, Loader2, Package, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -10,14 +10,18 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminProduct } from "@/types/dashboard";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import {
+  ApiProduct,
+  useDeleteProductSizeMutation,
+  useGetProductByIdQuery,
+} from "@/store/features/catalog/productApi";
 
 interface ProductInspectorSheetProps {
-  product: AdminProduct | null;
+  product: ApiProduct | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEdit: (product: AdminProduct) => void;
+  onEdit: (product: ApiProduct) => void;
 }
 
 export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
@@ -26,13 +30,28 @@ export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
   onOpenChange,
   onEdit,
 }) => {
-  const { products, getCategoryPath, deleteProductSize } = useAdminCatalog();
+  const { data: freshProduct } = useGetProductByIdQuery(product?.id ?? "", {
+    skip: !open || !product?.id,
+  });
+  const [deleteProductSize, { isLoading: isDeletingSize }] =
+    useDeleteProductSizeMutation();
+  const [sizeError, setSizeError] = useState<string | null>(null);
 
   if (!product) return null;
 
-  const liveProduct = products.find((p) => p.id === product.id) ?? product;
-  const categoryPath = getCategoryPath(liveProduct.categoryId);
+  const liveProduct = freshProduct ?? product;
   const totalStock = liveProduct.sizes.reduce((sum, s) => sum + s.quantity, 0);
+
+  const handleDeleteSize = async (sizeId: string) => {
+    setSizeError(null);
+    try {
+      await deleteProductSize(sizeId).unwrap();
+    } catch (err) {
+      setSizeError(
+        extractApiErrorMessage(err, "Failed to delete size variant."),
+      );
+    }
+  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -60,9 +79,7 @@ export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
           </div>
           <SheetTitle className="pt-1 text-xl">{liveProduct.name}</SheetTitle>
           <SheetDescription>
-            {categoryPath.length > 0
-              ? categoryPath.map((c) => c.name).join(" / ")
-              : "Uncategorized"}
+            {liveProduct.category?.name ?? "Uncategorized"}
           </SheetDescription>
         </SheetHeader>
 
@@ -134,14 +151,20 @@ export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
                   Size Variants ({liveProduct.sizes.length})
                 </h4>
               </div>
-              <span className="text-xs text-muted-foreground">
-                Remove individual sizes anytime
-              </span>
+              {isDeletingSize && (
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              )}
             </div>
+
+            {sizeError && (
+              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {sizeError}
+              </p>
+            )}
 
             {liveProduct.sizes.length === 0 ? (
               <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                All size variants removed. Edit the product to add new sizes.
+                No size variants available.
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -185,7 +208,8 @@ export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      onClick={() => deleteProductSize(liveProduct.id, size.id)}
+                      disabled={isDeletingSize}
+                      onClick={() => void handleDeleteSize(size.id)}
                       title="Delete size variant"
                       className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >

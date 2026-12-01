@@ -1,0 +1,247 @@
+import { baseApi } from "@/store/api/baseApi";
+import type { ApiResponse } from "@/store/features/auth/authApi";
+import type { ApiCategory } from "./categoryApi";
+
+export interface ApiProductSize {
+  id: string;
+  name: string;
+  images: string[];
+  quantity: number;
+  price: number;
+  productId?: string;
+}
+
+export interface ApiProduct {
+  id: string;
+  name: string;
+  description: string;
+  images: string[];
+  price: number;
+  quantity?: number;
+  categoryId?: string | null;
+  category?: ApiCategory | null;
+  sizes: ApiProductSize[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+type RawProductSize = Omit<ApiProductSize, "price" | "quantity"> & {
+  price: number | string;
+  quantity: number | string;
+};
+
+type RawProduct = Omit<ApiProduct, "price" | "sizes"> & {
+  price: number | string;
+  sizes?: RawProductSize[];
+};
+
+const normalizeProduct = (raw: RawProduct): ApiProduct => ({
+  ...raw,
+  price: Number(raw.price) || 0,
+  quantity: raw.quantity !== undefined ? Number(raw.quantity) : undefined,
+  images: Array.isArray(raw.images) ? raw.images : [],
+  sizes: (raw.sizes ?? []).map((size) => ({
+    ...size,
+    price: Number(size.price) || 0,
+    quantity: Number(size.quantity) || 0,
+    images: Array.isArray(size.images) ? size.images : [],
+  })),
+});
+
+export interface CreateProductSizeInput {
+  clientId: string;
+  name: string;
+  quantity: number;
+  price: number;
+  files: File[];
+}
+
+export interface CreateProductArgs {
+  name: string;
+  description: string;
+  price: number;
+  categoryId: string;
+  images: File[];
+  sizes: CreateProductSizeInput[];
+}
+
+export interface UpdateProductImageInput {
+  id: string;
+  previous: string;
+  file: File;
+}
+
+export interface UpdateProductSizeInput {
+  action: "add" | "update" | "delete";
+  id: string;
+  name?: string;
+  quantity?: number;
+  price?: number;
+  files?: File[];
+}
+
+export interface UpdateProductArgs {
+  productId: string;
+  name?: string;
+  description?: string;
+  price?: number;
+  categoryId?: string;
+  images?: UpdateProductImageInput[];
+  sizes?: UpdateProductSizeInput[];
+}
+
+export const productApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getProducts: builder.query<ApiProduct[], void>({
+      query: () => "/products",
+      transformResponse: (res: ApiResponse<RawProduct[]>) =>
+        (res?.data ?? []).map(normalizeProduct),
+      providesTags: ["Product"],
+    }),
+
+    getProductById: builder.query<ApiProduct, string>({
+      query: (id) => `/products/${id}`,
+      transformResponse: (res: ApiResponse<RawProduct>) =>
+        normalizeProduct(res.data),
+      providesTags: (_result, _err, id) => [{ type: "Product", id }],
+    }),
+
+    getProductsByCategory: builder.query<
+      ApiProduct[],
+      { categoryId: string; includeSubcategories?: boolean }
+    >({
+      query: ({ categoryId, includeSubcategories }) =>
+        includeSubcategories
+          ? `/categories/${categoryId}/products/all`
+          : `/categories/${categoryId}/products`,
+      transformResponse: (res: ApiResponse<RawProduct[]>) =>
+        (res?.data ?? []).map(normalizeProduct),
+      providesTags: ["Product"],
+    }),
+
+    createProduct: builder.mutation<ApiProduct, CreateProductArgs>({
+      query: ({ name, description, price, categoryId, images, sizes }) => {
+        const formData = new FormData();
+        formData.append(
+          "data",
+          JSON.stringify({
+            name: name.trim(),
+            description: description.trim(),
+            price: Number(price),
+            categoryId,
+            sizes: sizes.map((s) => ({
+              clientId: s.clientId,
+              name: s.name.trim(),
+              quantity: Number(s.quantity),
+              price: Number(s.price),
+            })),
+          }),
+        );
+
+        images.slice(0, 3).forEach((file) => {
+          formData.append("images", file);
+        });
+
+        sizes.forEach((size) => {
+          size.files.slice(0, 3).forEach((file) => {
+            formData.append(size.clientId, file);
+          });
+        });
+
+        return {
+          url: "/products",
+          method: "POST",
+          body: formData,
+        };
+      },
+      transformResponse: (res: ApiResponse<RawProduct>) =>
+        normalizeProduct(res.data),
+      invalidatesTags: ["Product", "Category", "CategoryTree"],
+    }),
+
+    updateProduct: builder.mutation<ApiProduct, UpdateProductArgs>({
+      query: ({
+        productId,
+        name,
+        description,
+        price,
+        categoryId,
+        images,
+        sizes,
+      }) => {
+        const formData = new FormData();
+        const payload: Record<string, unknown> = {};
+        if (name !== undefined) payload.name = name.trim();
+        if (description !== undefined) payload.description = description.trim();
+        if (price !== undefined) payload.price = Number(price);
+        if (categoryId !== undefined) payload.categoryId = categoryId;
+
+        if (images && images.length > 0) {
+          payload.images = images.map((img) => ({
+            id: img.id,
+            previous: img.previous,
+          }));
+          images.forEach((img) => {
+            formData.append(img.id, img.file);
+          });
+        }
+
+        if (sizes && sizes.length > 0) {
+          payload.sizes = sizes.map((s) => ({
+            action: s.action,
+            id: s.id,
+            ...(s.name !== undefined ? { name: s.name.trim() } : {}),
+            ...(s.quantity !== undefined
+              ? { quantity: Number(s.quantity) }
+              : {}),
+            ...(s.price !== undefined ? { price: Number(s.price) } : {}),
+          }));
+          sizes.forEach((s) => {
+            if (s.action === "add" || s.action === "update") {
+              (s.files ?? []).slice(0, 3).forEach((file) => {
+                formData.append(s.id, file);
+              });
+            }
+          });
+        }
+
+        formData.append("data", JSON.stringify(payload));
+
+        return {
+          url: `/products/${productId}`,
+          method: "PATCH",
+          body: formData,
+        };
+      },
+      transformResponse: (res: ApiResponse<RawProduct>) =>
+        normalizeProduct(res.data),
+      invalidatesTags: ["Product", "Category", "CategoryTree"],
+    }),
+
+    deleteProduct: builder.mutation<ApiProduct, string>({
+      query: (id) => ({
+        url: `/products/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Product", "Category", "CategoryTree"],
+    }),
+
+    deleteProductSize: builder.mutation<ApiProductSize, string>({
+      query: (sizeId) => ({
+        url: `/products/size/${sizeId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Product"],
+    }),
+  }),
+});
+
+export const {
+  useGetProductsQuery,
+  useGetProductByIdQuery,
+  useGetProductsByCategoryQuery,
+  useCreateProductMutation,
+  useUpdateProductMutation,
+  useDeleteProductMutation,
+  useDeleteProductSizeMutation,
+} = productApi;

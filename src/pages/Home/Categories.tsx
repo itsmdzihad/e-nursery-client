@@ -1,55 +1,43 @@
 import { Button } from "@/components/ui/button";
+import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
+import { Link } from "react-router-dom";
 import CategoriesCard from "../Shared/CategoriesCard";
 import PageTitle from "../Shared/PageTitle";
 
-const cardInfo = [
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-  {
-    title: "Japanese Maple Trees",
-    productCount: 26,
-  },
-];
-
 const Categories = () => {
+  const { data: categories = [], isLoading } = useGetCategoriesQuery();
+  const visibleCategories = categories.slice(0, 9);
+
   return (
-    <div>
+    <div className="space-y-6">
       <div>
         <PageTitle sideName="Top" mainName="Categories" />
       </div>
-      <div className="grid grid-cols-3 gap-4">
-        {cardInfo.map((info) => (
-          <CategoriesCard title={info.title} productCount={info.productCount} />
-        ))}
-      </div>
+
+      {isLoading ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          Loading categories...
+        </p>
+      ) : visibleCategories.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          No categories available yet.
+        </p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+          {visibleCategories.map((info) => (
+            <CategoriesCard
+              key={info.id}
+              title={info.name}
+              productCount={info._count?.products ?? 0}
+            />
+          ))}
+        </div>
+      )}
+
       <div className="text-center">
-        <Button className="bg-[var(--bGreen)] w-[200px]">See More</Button>
+        <Button asChild className="w-[200px] bg-[var(--bGreen)]">
+          <Link to="/products">See More</Link>
+        </Button>
       </div>
     </div>
   );

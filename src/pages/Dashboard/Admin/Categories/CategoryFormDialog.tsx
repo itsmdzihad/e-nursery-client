@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { CheckCircle2, AlertCircle } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { SingleImageUpload } from "@/components/dashboard/ImageUploadField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,28 +20,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
 import { slugifyCategoryName } from "@/lib/utils";
-import { AdminCategory, CategoryFormValues } from "@/types/dashboard";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import {
+  ApiCategory,
+  useCheckSlugAvailabilityQuery,
+  useCreateCategoryMutation,
+  useGetCategoriesQuery,
+  useUpdateCategoryMutation,
+} from "@/store/features/catalog/categoryApi";
 
 interface CategoryFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  editingCategory?: AdminCategory | null;
+  editingCategory?: ApiCategory | null;
   defaultParentId?: string | null;
 }
 
 const ROOT_VALUE = "__root__";
 
-const emptyForm: CategoryFormValues = {
-  name: "",
-  slug: "",
-  description: "",
-  image: "",
-  parentId: null,
-  isActive: true,
+const getDescendantIds = (categories: ApiCategory[], rootId: string) => {
+  const visited = new Set<string>();
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const curr = stack.pop()!;
+    for (const cat of categories) {
+      if (cat.parentId === curr && !visited.has(cat.id)) {
+        visited.add(cat.id);
+        stack.push(cat.id);
+      }
+    }
+  }
+  return visited;
 };
 
 export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
@@ -50,80 +61,88 @@ export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
   editingCategory,
   defaultParentId = null,
 }) => {
-  const {
-    getValidParentOptions,
-    checkSlugAvailable,
-    createCategory,
-    updateCategory,
-  } = useAdminCatalog();
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const [createCategory, { isLoading: isCreating }] =
+    useCreateCategoryMutation();
+  const [updateCategory, { isLoading: isUpdating }] =
+    useUpdateCategoryMutation();
 
-  const [form, setForm] = useState<CategoryFormValues>(emptyForm);
-  const [slugTouched, setSlugTouched] = useState(false);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
 
     if (editingCategory) {
-      setForm({
-        name: editingCategory.name,
-        slug: editingCategory.slug,
-        description: editingCategory.description,
-        image: editingCategory.image,
-        parentId: editingCategory.parentId,
-        isActive: editingCategory.isActive,
-      });
-      setSlugTouched(true);
+      setName(editingCategory.name);
+      setDescription(editingCategory.description ?? "");
+      setParentId(editingCategory.parentId ?? null);
+      setImagePreview(editingCategory.image ?? "");
+      setImageFile(null);
     } else {
-      setForm({
-        ...emptyForm,
-        parentId: defaultParentId ?? null,
-      });
-      setSlugTouched(false);
+      setName("");
+      setDescription("");
+      setParentId(defaultParentId ?? null);
+      setImagePreview("");
+      setImageFile(null);
     }
     setError(null);
   }, [open, editingCategory, defaultParentId]);
 
-  const parentOptions = getValidParentOptions(editingCategory?.id);
-  const normalizedSlug = slugifyCategoryName(form.slug || form.name);
-  const isSlugFree = normalizedSlug
-    ? checkSlugAvailable(normalizedSlug, editingCategory?.id)
-    : false;
+  const slug = slugifyCategoryName(name);
+  const shouldCheckSlug =
+    open &&
+    Boolean(slug) &&
+    slug !== editingCategory?.slug;
 
-  const handleNameChange = (name: string) => {
-    setForm((prev) => ({
-      ...prev,
-      name,
-      slug: slugTouched ? prev.slug : slugifyCategoryName(name),
-    }));
-  };
+  const { data: slugStatus, isFetching: checkingSlug } =
+    useCheckSlugAvailabilityQuery(slug, { skip: !shouldCheckSlug });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const parentOptions = useMemo(() => {
+    if (!editingCategory) return categories;
+    const blocked = getDescendantIds(categories, editingCategory.id);
+    blocked.add(editingCategory.id);
+    return categories.filter((c) => !blocked.has(c.id));
+  }, [categories, editingCategory]);
+
+  const isBusy = isCreating || isUpdating;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) {
+    setError(null);
+
+    if (!name.trim()) {
       setError("Category name is required.");
       return;
     }
-    if (!normalizedSlug) {
-      setError("A valid URL slug is required.");
-      return;
-    }
-    if (!isSlugFree) {
-      setError(`Slug "${normalizedSlug}" is already taken by another category.`);
-      return;
-    }
 
-    const payload: CategoryFormValues = {
-      ...form,
-      slug: normalizedSlug,
-    };
-
-    if (editingCategory) {
-      updateCategory(editingCategory.id, payload);
-    } else {
-      createCategory(payload);
+    try {
+      if (editingCategory) {
+        await updateCategory({
+          categoryId: editingCategory.id,
+          name,
+          description,
+          parentId,
+          imageFile,
+        }).unwrap();
+      } else {
+        await createCategory({
+          name,
+          description,
+          parentId,
+          imageFile,
+        }).unwrap();
+      }
+      onOpenChange(false);
+    } catch (err) {
+      setError(
+        extractApiErrorMessage(err, "Failed to save category. Please retry."),
+      );
     }
-    onOpenChange(false);
   };
 
   return (
@@ -135,71 +154,56 @@ export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
           </DialogTitle>
           <DialogDescription>
             {editingCategory
-              ? "Update category metadata, parent placement, and visibility."
-              : "Add a root or nested nursery category matching the catalog structure."}
+              ? "Update category details, cover image, or parent category."
+              : "Create a root or nested category directly in the nursery database."}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-1">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <Label htmlFor="cat-name">Category Name *</Label>
-              <Input
-                id="cat-name"
-                value={form.name}
-                onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="e.g. Japanese Maples"
-                className="h-10 text-sm placeholder:text-muted-foreground"
-              />
+              {slug && (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    /{slug}
+                  </span>
+                  {shouldCheckSlug && !checkingSlug && slugStatus && (
+                    <Badge
+                      variant={slugStatus.available ? "success" : "warning"}
+                      className="px-2 py-0 text-[10px]"
+                    >
+                      {slugStatus.available ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3" />
+                          Available
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-3 w-3" />
+                          Taken
+                        </>
+                      )}
+                    </Badge>
+                  )}
+                </div>
+              )}
             </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="cat-slug">Slug *</Label>
-                {normalizedSlug && (
-                  <Badge
-                    variant={isSlugFree ? "success" : "warning"}
-                    className="px-2 py-0 text-[10px]"
-                  >
-                    {isSlugFree ? (
-                      <>
-                        <CheckCircle2 className="h-3 w-3" />
-                        Available
-                      </>
-                    ) : (
-                      <>
-                        <AlertCircle className="h-3 w-3" />
-                        In use
-                      </>
-                    )}
-                  </Badge>
-                )}
-              </div>
-              <Input
-                id="cat-slug"
-                value={form.slug}
-                onChange={(e) => {
-                  setSlugTouched(true);
-                  setForm((prev) => ({
-                    ...prev,
-                    slug: slugifyCategoryName(e.target.value),
-                  }));
-                }}
-                placeholder="japanese-maples"
-                className="h-10 font-mono text-sm placeholder:text-muted-foreground"
-              />
-            </div>
+            <Input
+              id="cat-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Ornamental Trees"
+              className="h-10 text-sm placeholder:text-muted-foreground"
+            />
           </div>
 
           <div className="space-y-2">
             <Label>Parent Category</Label>
             <Select
-              value={form.parentId ?? ROOT_VALUE}
+              value={parentId ?? ROOT_VALUE}
               onValueChange={(val) =>
-                setForm((prev) => ({
-                  ...prev,
-                  parentId: val === ROOT_VALUE ? null : val,
-                }))
+                setParentId(val === ROOT_VALUE ? null : val)
               }
             >
               <SelectTrigger>
@@ -221,10 +225,11 @@ export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
           <div className="space-y-2">
             <Label>Category Cover Image</Label>
             <SingleImageUpload
-              value={form.image}
-              onChange={(nextValue) =>
-                setForm((prev) => ({ ...prev, image: nextValue }))
-              }
+              value={imagePreview}
+              onChange={(nextPreview, file) => {
+                setImagePreview(nextPreview);
+                setImageFile(file ?? null);
+              }}
               label="Upload category image from PC"
             />
           </div>
@@ -233,30 +238,10 @@ export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
             <Label htmlFor="cat-description">Description</Label>
             <Textarea
               id="cat-description"
-              value={form.description}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, description: e.target.value }))
-              }
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder="Short botanical summary shown on category pages..."
               rows={3}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/40 px-4 py-3">
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                Active in Storefront
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Controls whether this category appears in customer navigation.
-              </p>
-            </div>
-            <Switch
-              checked={form.isActive}
-              onCheckedChange={(checked) =>
-                setForm((prev) => ({ ...prev, isActive: checked }))
-              }
-              className="border border-border data-[state=checked]:bg-primary data-[state=unchecked]:bg-muted"
             />
           </div>
 
@@ -271,10 +256,12 @@ export const CategoryFormDialog: React.FC<CategoryFormDialogProps> = ({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={isBusy}
             >
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isBusy} className="gap-2">
+              {isBusy && <Loader2 className="h-4 w-4 animate-spin" />}
               {editingCategory ? "Save Changes" : "Create Category"}
             </Button>
           </DialogFooter>

@@ -178,13 +178,6 @@ export interface UserFormValues {
 }
 
 export interface AdminProfile {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  avatar: string;
-  role: UserRole;
-  isVerified: boolean;
   lowStockThreshold: number;
   emailOrderAlerts: boolean;
   emailPaymentAlerts: boolean;

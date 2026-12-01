@@ -50,6 +50,16 @@ export interface ForgotPasswordResetPayload {
   confirmPassword: string;
 }
 
+export interface UpdateMyProfileArgs {
+  name: string;
+  avatarFile?: File | null;
+}
+
+export interface ResetPasswordPayload {
+  oldPassword: string;
+  newPassword: string;
+}
+
 export const extractApiErrorMessage = (
   error: unknown,
   fallback = "Something went wrong. Please try again.",
@@ -154,6 +164,23 @@ export const authApi = baseApi.injectEndpoints({
       }),
     }),
 
+    sendResetPasswordOtp: builder.mutation<ApiResponse<unknown>, void>({
+      query: () => ({
+        url: "/auth/me/password/request-otp",
+        method: "POST",
+      }),
+    }),
+
+    resetPassword: builder.mutation<ApiResponse<unknown>, ResetPasswordPayload>(
+      {
+        query: (body) => ({
+          url: "/auth/me/password",
+          method: "PATCH",
+          body,
+        }),
+      },
+    ),
+
     getMyProfile: builder.query<ApiResponse<AuthUser>, void>({
       query: () => "/users/me",
       providesTags: ["AuthUser", "Profile"],
@@ -172,6 +199,35 @@ export const authApi = baseApi.injectEndpoints({
         }
       },
     }),
+
+    updateMyProfile: builder.mutation<
+      ApiResponse<AuthUser>,
+      UpdateMyProfileArgs
+    >({
+      query: ({ name, avatarFile }) => {
+        const formData = new FormData();
+        formData.append("data", JSON.stringify({ name: name.trim() }));
+        if (avatarFile) {
+          formData.append("profileImage", avatarFile);
+        }
+        return {
+          url: "/users/me",
+          method: "PATCH",
+          body: formData,
+        };
+      },
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.data) {
+            dispatch(setCredentials(data.data));
+          }
+        } catch {
+          // Handled by caller UI
+        }
+      },
+      invalidatesTags: ["AuthUser", "Profile"],
+    }),
   }),
 });
 
@@ -182,5 +238,8 @@ export const {
   useLoginUserMutation,
   useSendForgotPasswordOtpMutation,
   useForgotPasswordResetMutation,
+  useSendResetPasswordOtpMutation,
+  useResetPasswordMutation,
   useGetMyProfileQuery,
+  useUpdateMyProfileMutation,
 } = authApi;

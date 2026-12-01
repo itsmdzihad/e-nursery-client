@@ -2,9 +2,11 @@ import React, { useMemo, useState } from "react";
 import {
   Eye,
   LayoutGrid,
+  Loader2,
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Table as TableIcon,
   Trash2,
@@ -43,24 +45,34 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminProduct } from "@/types/dashboard";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
+import {
+  ApiProduct,
+  useDeleteProductMutation,
+  useGetProductsQuery,
+} from "@/store/features/catalog/productApi";
 import { ProductFormDialog } from "./ProductFormDialog";
 import { ProductInspectorSheet } from "./ProductInspectorSheet";
 
 type StockFilter = "all" | "in-stock" | "low-stock" | "sold-out";
 
-const getProductStock = (product: AdminProduct) =>
-  product.sizes.reduce((sum, size) => sum + size.quantity, 0);
+const getProductStock = (product: ApiProduct) =>
+  product.sizes.length > 0
+    ? product.sizes.reduce((sum, size) => sum + size.quantity, 0)
+    : (product.quantity ?? 0);
 
 const AdminProductsPage: React.FC = () => {
   const {
-    products,
-    categories,
-    categoryById,
-    getDescendantIds,
-    deleteProduct,
-  } = useAdminCatalog();
+    data: products = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useGetProductsQuery();
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const [deleteProduct, { isLoading: isDeleting }] =
+    useDeleteProductMutation();
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -68,24 +80,15 @@ const AdminProductsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState("table");
 
   const [formOpen, setFormOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(
-    null,
-  );
-  const [inspectTarget, setInspectTarget] = useState<AdminProduct | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<AdminProduct | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ApiProduct | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<ApiProduct | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ApiProduct | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const allowedCatIds =
-      categoryFilter !== "all" && categoryFilter !== "uncategorized"
-        ? new Set([categoryFilter, ...getDescendantIds(categoryFilter)])
-        : null;
-
     return products.filter((prod) => {
-      if (categoryFilter === "uncategorized" && prod.categoryId !== null) {
-        return false;
-      }
-      if (allowedCatIds && (!prod.categoryId || !allowedCatIds.has(prod.categoryId))) {
+      if (categoryFilter !== "all" && prod.categoryId !== categoryFilter) {
         return false;
       }
 
@@ -103,7 +106,7 @@ const AdminProductsPage: React.FC = () => {
         prod.sizes.some((s) => s.name.toLowerCase().includes(query))
       );
     });
-  }, [products, search, categoryFilter, stockFilter, getDescendantIds]);
+  }, [products, search, categoryFilter, stockFilter]);
 
   const totalVariants = products.reduce((sum, p) => sum + p.sizes.length, 0);
   const totalUnits = products.reduce((sum, p) => sum + getProductStock(p), 0);
@@ -114,9 +117,23 @@ const AdminProductsPage: React.FC = () => {
     setFormOpen(true);
   };
 
-  const openEditModal = (product: AdminProduct) => {
+  const openEditModal = (product: ApiProduct) => {
     setEditingProduct(product);
     setFormOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await deleteProduct(deleteTarget.id).unwrap();
+      if (inspectTarget?.id === deleteTarget.id) {
+        setInspectTarget(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(extractApiErrorMessage(err, "Failed to delete product."));
+    }
   };
 
   const renderStockBadge = (stock: number) => {
@@ -137,15 +154,26 @@ const AdminProductsPage: React.FC = () => {
             Product Management
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage trees, hedging packs, multi-image galleries, category links,
-            and height/size variant stock.
+            Create, edit, and organize nursery products and size inventory
+            directly on your backend API.
           </p>
         </div>
 
-        <Button onClick={openCreateModal} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Add Product
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => void refetch()}
+            title="Refresh products"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+          <Button onClick={openCreateModal} className="gap-2">
+            <Plus className="h-4 w-4" />
+            Add Product
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -155,7 +183,7 @@ const AdminProductsPage: React.FC = () => {
             <CardTitle className="text-3xl">{products.length}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Active nursery SKUs in catalog
+            Live nursery SKUs in database
           </CardContent>
         </Card>
         <Card>
@@ -164,7 +192,7 @@ const AdminProductsPage: React.FC = () => {
             <CardTitle className="text-3xl">{totalVariants}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Height & pack tiers across products
+            Height &amp; pack tiers across products
           </CardContent>
         </Card>
         <Card>
@@ -187,6 +215,25 @@ const AdminProductsPage: React.FC = () => {
         </Card>
       </div>
 
+      {isError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          <span>
+            {extractApiErrorMessage(
+              error,
+              "Could not load products from the backend.",
+            )}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       <Card>
         <CardHeader className="pb-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -207,7 +254,6 @@ const AdminProductsPage: React.FC = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Categories</SelectItem>
-                  <SelectItem value="uncategorized">Uncategorized</SelectItem>
                   {categories.map((cat) => (
                     <SelectItem key={cat.id} value={cat.id}>
                       {cat.name}
@@ -235,225 +281,231 @@ const AdminProductsPage: React.FC = () => {
         </CardHeader>
 
         <CardContent>
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList>
-              <TabsTrigger value="table">
-                <TableIcon className="h-4 w-4" />
-                Table View ({filteredProducts.length})
-              </TabsTrigger>
-              <TabsTrigger value="grid">
-                <LayoutGrid className="h-4 w-4" />
-                Catalog Grid
-              </TabsTrigger>
-            </TabsList>
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              Loading products from backend...
+            </div>
+          ) : (
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList>
+                <TabsTrigger value="table">
+                  <TableIcon className="h-4 w-4" />
+                  Table View ({filteredProducts.length})
+                </TabsTrigger>
+                <TabsTrigger value="grid">
+                  <LayoutGrid className="h-4 w-4" />
+                  Catalog Grid
+                </TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="table">
-              <div className="rounded-xl border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Product</TableHead>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Base Price</TableHead>
-                      <TableHead>Sizes</TableHead>
-                      <TableHead>Stock</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredProducts.length === 0 ? (
+              <TabsContent value="table">
+                <div className="rounded-xl border border-border">
+                  <Table>
+                    <TableHeader>
                       <TableRow>
-                        <TableCell
-                          colSpan={6}
-                          className="py-10 text-center text-muted-foreground"
-                        >
-                          No matching products found.
-                        </TableCell>
+                        <TableHead>Product</TableHead>
+                        <TableHead>Category</TableHead>
+                        <TableHead>Base Price</TableHead>
+                        <TableHead>Sizes</TableHead>
+                        <TableHead>Stock</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
-                    ) : (
-                      filteredProducts.map((prod) => {
-                        const category = prod.categoryId
-                          ? categoryById[prod.categoryId]
-                          : null;
-                        const totalStock = getProductStock(prod);
+                    </TableHeader>
+                    <TableBody>
+                      {filteredProducts.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={6}
+                            className="py-10 text-center text-muted-foreground"
+                          >
+                            No products found in the database.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredProducts.map((prod) => {
+                          const totalStock = getProductStock(prod);
 
-                        return (
-                          <TableRow key={prod.id}>
-                            <TableCell>
-                              <div className="flex items-center gap-3">
-                                {prod.images[0] ? (
-                                  <img
-                                    src={prod.images[0]}
-                                    alt={prod.name}
-                                    className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
-                                  />
-                                ) : (
-                                  <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
-                                    <Package className="h-4 w-4" />
+                          return (
+                            <TableRow key={prod.id}>
+                              <TableCell>
+                                <div className="flex items-center gap-3">
+                                  {prod.images[0] ? (
+                                    <img
+                                      src={prod.images[0]}
+                                      alt={prod.name}
+                                      className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
+                                    />
+                                  ) : (
+                                    <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
+                                      <Package className="h-4 w-4" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 max-w-xs">
+                                    <p className="truncate font-semibold text-foreground">
+                                      {prod.name}
+                                    </p>
+                                    <p className="line-clamp-1 text-xs text-muted-foreground">
+                                      {prod.description}
+                                    </p>
                                   </div>
-                                )}
-                                <div className="min-w-0 max-w-xs">
-                                  <p className="truncate font-semibold text-foreground">
-                                    {prod.name}
-                                  </p>
-                                  <p className="line-clamp-1 text-xs text-muted-foreground">
-                                    {prod.description}
-                                  </p>
                                 </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              {category ? (
-                                <Badge variant="secondary">
-                                  {category.name}
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline">Uncategorized</Badge>
-                              )}
-                            </TableCell>
-                            <TableCell className="font-semibold text-primary">
-                              ৳{prod.price.toLocaleString()}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                {prod.sizes.map((size) => (
-                                  <span
-                                    key={size.id}
-                                    className="rounded border border-border bg-secondary/50 px-1.5 py-0.5 text-[11px] font-medium"
+                              </TableCell>
+                              <TableCell>
+                                {prod.category ? (
+                                  <Badge variant="secondary">
+                                    {prod.category.name}
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline">Uncategorized</Badge>
+                                )}
+                              </TableCell>
+                              <TableCell className="font-semibold text-primary">
+                                ৳{prod.price.toLocaleString()}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex flex-wrap gap-1">
+                                  {prod.sizes.map((size) => (
+                                    <span
+                                      key={size.id}
+                                      className="rounded border border-border bg-secondary/50 px-1.5 py-0.5 text-[11px] font-medium"
+                                    >
+                                      {size.name} ({size.quantity})
+                                    </span>
+                                  ))}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                {renderStockBadge(totalStock)}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setInspectTarget(prod)}
+                                    title="Inspect product"
+                                    className="h-8 w-8"
                                   >
-                                    {size.name} ({size.quantity})
-                                  </span>
-                                ))}
-                              </div>
-                            </TableCell>
-                            <TableCell>{renderStockBadge(totalStock)}</TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex justify-end gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setInspectTarget(prod)}
-                                  title="Inspect product"
-                                  className="h-8 w-8"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => openEditModal(prod)}
-                                  title="Edit product"
-                                  className="h-8 w-8"
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setDeleteTarget(prod)}
-                                  title="Delete product"
-                                  className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </TabsContent>
-
-            <TabsContent value="grid">
-              {filteredProducts.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-                  No matching products found.
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEditModal(prod)}
+                                    title="Edit product"
+                                    className="h-8 w-8"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => {
+                                      setDeleteError(null);
+                                      setDeleteTarget(prod);
+                                    }}
+                                    title="Delete product"
+                                    className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
                 </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredProducts.map((prod) => {
-                    const category = prod.categoryId
-                      ? categoryById[prod.categoryId]
-                      : null;
-                    const totalStock = getProductStock(prod);
-                    return (
-                      <Card key={prod.id} className="overflow-hidden">
-                        <div className="relative h-44 w-full overflow-hidden border-b border-border bg-muted">
-                          {prod.images[0] ? (
-                            <img
-                              src={prod.images[0]}
-                              alt={prod.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="grid h-full place-items-center text-muted-foreground">
-                              <Package className="h-8 w-8" />
+              </TabsContent>
+
+              <TabsContent value="grid">
+                {filteredProducts.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+                    No products found in the database.
+                  </div>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredProducts.map((prod) => {
+                      const totalStock = getProductStock(prod);
+                      return (
+                        <Card key={prod.id} className="overflow-hidden">
+                          <div className="relative h-44 w-full overflow-hidden border-b border-border bg-muted">
+                            {prod.images[0] ? (
+                              <img
+                                src={prod.images[0]}
+                                alt={prod.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="grid h-full place-items-center text-muted-foreground">
+                                <Package className="h-8 w-8" />
+                              </div>
+                            )}
+                            <div className="absolute right-3 top-3">
+                              {renderStockBadge(totalStock)}
                             </div>
-                          )}
-                          <div className="absolute right-3 top-3">
-                            {renderStockBadge(totalStock)}
                           </div>
-                        </div>
 
-                        <CardHeader className="pb-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <CardTitle className="text-lg">
-                              {prod.name}
-                            </CardTitle>
-                            <span className="shrink-0 font-bold text-primary">
-                              ৳{prod.price.toLocaleString()}
-                            </span>
-                          </div>
-                          <CardDescription>
-                            {category ? category.name : "Uncategorized"} ·{" "}
-                            {prod.sizes.length} sizes
-                          </CardDescription>
-                        </CardHeader>
+                          <CardHeader className="pb-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <CardTitle className="text-lg">
+                                {prod.name}
+                              </CardTitle>
+                              <span className="shrink-0 font-bold text-primary">
+                                ৳{prod.price.toLocaleString()}
+                              </span>
+                            </div>
+                            <CardDescription>
+                              {prod.category?.name ?? "Uncategorized"} ·{" "}
+                              {prod.sizes.length} sizes
+                            </CardDescription>
+                          </CardHeader>
 
-                        <CardContent className="space-y-3">
-                          <p className="line-clamp-2 text-xs text-muted-foreground">
-                            {prod.description}
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {prod.sizes.map((size) => (
-                              <Badge key={size.id} variant="outline">
-                                {size.name}: ৳{size.price.toLocaleString()}
-                              </Badge>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-2 pt-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="flex-1"
-                              onClick={() => setInspectTarget(prod)}
-                            >
-                              Inspect
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="flex-1"
-                              onClick={() => openEditModal(prod)}
-                            >
-                              Edit
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              )}
-            </TabsContent>
-          </Tabs>
+                          <CardContent className="space-y-3">
+                            <p className="line-clamp-2 text-xs text-muted-foreground">
+                              {prod.description}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {prod.sizes.map((size) => (
+                                <Badge key={size.id} variant="outline">
+                                  {size.name}: ৳{size.price.toLocaleString()}
+                                </Badge>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => setInspectTarget(prod)}
+                              >
+                                Inspect
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => openEditModal(prod)}
+                              >
+                                Edit
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          )}
         </CardContent>
       </Card>
 
@@ -472,7 +524,12 @@ const AdminProductsPage: React.FC = () => {
 
       <Dialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -483,30 +540,36 @@ const AdminProductsPage: React.FC = () => {
                 {deleteTarget?.name}
               </span>{" "}
               and its {deleteTarget?.sizes.length ?? 0} size variants from the
-              mock catalog?
+              database?
             </DialogDescription>
           </DialogHeader>
+
+          {deleteError && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {deleteError}
+            </p>
+          )}
+
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => setDeleteTarget(null)}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+              disabled={isDeleting}
             >
               Cancel
             </Button>
             <Button
               type="button"
               variant="destructive"
-              onClick={() => {
-                if (deleteTarget) {
-                  deleteProduct(deleteTarget.id);
-                  if (inspectTarget?.id === deleteTarget.id) {
-                    setInspectTarget(null);
-                  }
-                }
-                setDeleteTarget(null);
-              }}
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="gap-2"
             >
+              {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
               Delete Product
             </Button>
           </DialogFooter>

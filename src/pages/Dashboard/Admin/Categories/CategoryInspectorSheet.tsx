@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronRight, FolderTree, Package } from "lucide-react";
+import { FolderTree, Loader2, Package } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -11,14 +11,18 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminCategory } from "@/types/dashboard";
+import {
+  ApiCategory,
+  useGetCategoryChildrenQuery,
+  useGetSingleCategoryQuery,
+} from "@/store/features/catalog/categoryApi";
+import { useGetProductsByCategoryQuery } from "@/store/features/catalog/productApi";
 
 interface CategoryInspectorSheetProps {
-  category: AdminCategory | null;
+  category: ApiCategory | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelectCategory: (category: AdminCategory) => void;
+  onSelectCategory: (category: ApiCategory) => void;
 }
 
 export const CategoryInspectorSheet: React.FC<CategoryInspectorSheetProps> = ({
@@ -27,101 +31,61 @@ export const CategoryInspectorSheet: React.FC<CategoryInspectorSheetProps> = ({
   onOpenChange,
   onSelectCategory,
 }) => {
-  const {
-    getCategoryPath,
-    getCategoryChildren,
-    getProductsByCategory,
-    getCategoryDirectProductCount,
-    getCategoryTotalProductCount,
-  } = useAdminCatalog();
   const [includeSubcategories, setIncludeSubcategories] = useState(true);
+
+  const categoryId = category?.id ?? "";
+  const { data: detail } = useGetSingleCategoryQuery(categoryId, {
+    skip: !open || !categoryId,
+  });
+  const { data: children = [] } = useGetCategoryChildrenQuery(categoryId, {
+    skip: !open || !categoryId,
+  });
+  const { data: linkedProducts = [], isFetching: loadingProducts } =
+    useGetProductsByCategoryQuery(
+      { categoryId, includeSubcategories },
+      { skip: !open || !categoryId },
+    );
 
   if (!category) return null;
 
-  const path = getCategoryPath(category.id);
-  const children = getCategoryChildren(category.id);
-  const directCount = getCategoryDirectProductCount(category.id);
-  const totalCount = getCategoryTotalProductCount(category.id);
-  const linkedProducts = getProductsByCategory(
-    category.id,
-    includeSubcategories,
-  );
+  const activeCategory = detail ?? category;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader className="text-left">
           <div className="flex items-center gap-2 pr-8">
-            <Badge variant={category.isActive ? "success" : "outline"}>
-              {category.isActive ? "Active" : "Hidden"}
+            <Badge variant="secondary">
+              {activeCategory.parent ? activeCategory.parent.name : "Root"}
             </Badge>
             <span className="font-mono text-xs text-muted-foreground">
-              /{category.slug}
+              /{activeCategory.slug}
             </span>
           </div>
-          <SheetTitle className="pt-1 text-xl">{category.name}</SheetTitle>
+          <SheetTitle className="pt-1 text-xl">
+            {activeCategory.name}
+          </SheetTitle>
           <SheetDescription>
-            Inspect hierarchy path, direct subcategories, and linked nursery
-            products.
+            Live category details, child branches, and linked nursery products.
           </SheetDescription>
         </SheetHeader>
 
         <div className="mt-5 space-y-5">
-          {category.image && (
+          {activeCategory.image && (
             <div className="overflow-hidden rounded-xl border border-border">
               <img
-                src={category.image}
-                alt={category.name}
+                src={activeCategory.image}
+                alt={activeCategory.name}
                 className="h-40 w-full object-cover"
               />
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Hierarchy Path
-            </p>
-            <div className="flex flex-wrap items-center gap-1 text-sm">
-              <span className="text-muted-foreground">Root</span>
-              {path.map((node) => (
-                <React.Fragment key={node.id}>
-                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
-                  <button
-                    type="button"
-                    onClick={() => onSelectCategory(node)}
-                    className={
-                      node.id === category.id
-                        ? "font-semibold text-primary"
-                        : "text-foreground hover:underline"
-                    }
-                  >
-                    {node.name}
-                  </button>
-                </React.Fragment>
-              ))}
-            </div>
-          </div>
-
-          {category.description && (
+          {activeCategory.description && (
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {category.description}
+              {activeCategory.description}
             </p>
           )}
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-lg border border-border bg-secondary/40 p-3">
-              <p className="text-xs text-muted-foreground">Subcategories</p>
-              <p className="mt-1 text-lg font-bold">{children.length}</p>
-            </div>
-            <div className="rounded-lg border border-border bg-secondary/40 p-3">
-              <p className="text-xs text-muted-foreground">Direct Products</p>
-              <p className="mt-1 text-lg font-bold">{directCount}</p>
-            </div>
-            <div className="rounded-lg border border-border bg-secondary/40 p-3">
-              <p className="text-xs text-muted-foreground">With Subtree</p>
-              <p className="mt-1 text-lg font-bold">{totalCount}</p>
-            </div>
-          </div>
 
           <Separator />
 
@@ -174,7 +138,12 @@ export const CategoryInspectorSheet: React.FC<CategoryInspectorSheetProps> = ({
               </label>
             </div>
 
-            {linkedProducts.length === 0 ? (
+            {loadingProducts ? (
+              <div className="flex items-center justify-center gap-2 rounded-lg border border-border p-6 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading products...
+              </div>
+            ) : linkedProducts.length === 0 ? (
               <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                 No products assigned to this selection yet.
               </p>
@@ -186,11 +155,17 @@ export const CategoryInspectorSheet: React.FC<CategoryInspectorSheetProps> = ({
                     className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <img
-                        src={product.images[0]}
-                        alt={product.name}
-                        className="h-10 w-10 shrink-0 rounded-md object-cover"
-                      />
+                      {product.images[0] ? (
+                        <img
+                          src={product.images[0]}
+                          alt={product.name}
+                          className="h-10 w-10 shrink-0 rounded-md object-cover"
+                        />
+                      ) : (
+                        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                          <Package className="h-4 w-4" />
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">
                           {product.name}

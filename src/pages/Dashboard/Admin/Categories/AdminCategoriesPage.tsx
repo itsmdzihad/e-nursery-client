@@ -7,8 +7,10 @@ import {
   FolderPlus,
   FolderTree,
   Layers,
+  Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Sprout,
   Table as TableIcon,
@@ -48,68 +50,123 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminCategory, CategoryTreeNode } from "@/types/dashboard";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import {
+  ApiCategory,
+  useDeleteCategoryMutation,
+  useGetCategoriesQuery,
+  useGetRootCategoriesQuery,
+} from "@/store/features/catalog/categoryApi";
+import { useGetProductsQuery } from "@/store/features/catalog/productApi";
 import { CategoryFormDialog } from "./CategoryFormDialog";
 import { CategoryInspectorSheet } from "./CategoryInspectorSheet";
 import { MoveCategoryDialog } from "./MoveCategoryDialog";
 
-type StatusFilter = "all" | "roots" | "active" | "inactive";
+type ScopeFilter = "all" | "roots" | "subcategories";
+
+interface BuiltTreeNode extends ApiCategory {
+  depth: number;
+  directProductCount: number;
+  totalProductCount: number;
+  childrenNodes: BuiltTreeNode[];
+}
 
 const AdminCategoriesPage: React.FC = () => {
   const {
-    categories,
-    categoryTree,
-    rootCategories,
-    categoryById,
-    getCategoryPath,
-    getCategoryChildren,
-    getCategoryDirectProductCount,
-    getCategoryTotalProductCount,
-    deleteCategory,
-  } = useAdminCatalog();
+    data: categories = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useGetCategoriesQuery();
+  const { data: rootCategories = [] } = useGetRootCategoriesQuery();
+  const { data: products = [] } = useGetProductsQuery();
+  const [deleteCategory, { isLoading: isDeleting }] =
+    useDeleteCategoryMutation();
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [activeTab, setActiveTab] = useState("tree");
-
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(categories.map((cat) => [cat.id, true])),
-  );
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const [formOpen, setFormOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<AdminCategory | null>(
+  const [editingCategory, setEditingCategory] = useState<ApiCategory | null>(
     null,
   );
   const [defaultParentId, setDefaultParentId] = useState<string | null>(null);
 
-  const [moveTarget, setMoveTarget] = useState<AdminCategory | null>(null);
-  const [inspectTarget, setInspectTarget] = useState<AdminCategory | null>(
-    null,
-  );
-  const [deleteTarget, setDeleteTarget] = useState<AdminCategory | null>(null);
+  const [moveTarget, setMoveTarget] = useState<ApiCategory | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<ApiCategory | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ApiCategory | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const categoryById = useMemo(() => {
+    const map: Record<string, ApiCategory> = {};
+    for (const c of categories) {
+      map[c.id] = c;
+    }
+    return map;
+  }, [categories]);
+
+  const productCountMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of products) {
+      if (p.categoryId) {
+        map[p.categoryId] = (map[p.categoryId] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [products]);
+
+  const treeNodes = useMemo<BuiltTreeNode[]>(() => {
+    const build = (
+      cat: ApiCategory,
+      depth: number,
+      visited: Set<string>,
+    ): BuiltTreeNode => {
+      visited.add(cat.id);
+      const children = categories
+        .filter((c) => c.parentId === cat.id && !visited.has(c.id))
+        .map((child) => build(child, depth + 1, new Set(visited)));
+      const directProductCount = productCountMap[cat.id] ?? 0;
+      const totalProductCount =
+        directProductCount +
+        children.reduce((sum, item) => sum + item.totalProductCount, 0);
+
+      return {
+        ...cat,
+        depth,
+        directProductCount,
+        totalProductCount,
+        childrenNodes: children,
+      };
+    };
+
+    return categories
+      .filter((c) => !c.parentId || !categoryById[c.parentId])
+      .map((root) => build(root, 0, new Set()));
+  }, [categories, categoryById, productCountMap]);
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
     return categories.filter((cat) => {
-      if (statusFilter === "roots" && cat.parentId !== null) return false;
-      if (statusFilter === "active" && !cat.isActive) return false;
-      if (statusFilter === "inactive" && cat.isActive) return false;
-
+      if (scopeFilter === "roots" && cat.parentId) return false;
+      if (scopeFilter === "subcategories" && !cat.parentId) return false;
       if (!query) return true;
       return (
         cat.name.toLowerCase().includes(query) ||
         cat.slug.toLowerCase().includes(query) ||
-        cat.description.toLowerCase().includes(query)
+        (cat.description ?? "").toLowerCase().includes(query)
       );
     });
-  }, [categories, search, statusFilter]);
+  }, [categories, search, scopeFilter]);
 
-  const totalSubcategories = categories.length - rootCategories.length;
-  const activeCount = categories.filter((c) => c.isActive).length;
+  const totalSubcategories = categories.filter((c) => Boolean(c.parentId)).length;
+
+  const isExpanded = (id: string) => expandedIds[id] ?? true;
 
   const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
   };
 
   const setAllExpanded = (expanded: boolean) => {
@@ -124,30 +181,27 @@ const AdminCategoriesPage: React.FC = () => {
     setFormOpen(true);
   };
 
-  const openEditModal = (category: AdminCategory) => {
+  const openEditModal = (category: ApiCategory) => {
     setEditingCategory(category);
     setDefaultParentId(null);
     setFormOpen(true);
   };
 
-  const treeMatchesQuery = (node: CategoryTreeNode, query: string): boolean => {
+  const treeMatchesQuery = (node: BuiltTreeNode, query: string): boolean => {
     if (!query) return true;
-    const selfHit =
+    const hit =
       node.name.toLowerCase().includes(query) ||
       node.slug.toLowerCase().includes(query);
-    return selfHit || node.children.some((child) => treeMatchesQuery(child, query));
+    return (
+      hit || node.childrenNodes.some((child) => treeMatchesQuery(child, query))
+    );
   };
 
-  const renderTreeNode = (node: CategoryTreeNode): React.ReactNode => {
+  const renderTreeNode = (node: BuiltTreeNode): React.ReactNode => {
     const query = search.trim().toLowerCase();
     if (!treeMatchesQuery(node, query)) return null;
-    if (statusFilter === "active" && !node.isActive && node.children.length === 0)
-      return null;
-    if (statusFilter === "inactive" && node.isActive && node.children.length === 0)
-      return null;
-
-    const hasChildren = node.children.length > 0;
-    const isExpanded = expandedIds[node.id] ?? true;
+    const hasChildren = node.childrenNodes.length > 0;
+    const expanded = isExpanded(node.id);
 
     return (
       <div key={node.id} className="space-y-2">
@@ -160,11 +214,11 @@ const AdminCategoriesPage: React.FC = () => {
               type="button"
               onClick={() => hasChildren && toggleExpand(node.id)}
               disabled={!hasChildren}
-              aria-label={isExpanded ? "Collapse branch" : "Expand branch"}
+              aria-label={expanded ? "Collapse branch" : "Expand branch"}
               className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-border bg-secondary/50 text-foreground disabled:opacity-35"
             >
               {hasChildren ? (
-                isExpanded ? (
+                expanded ? (
                   <ChevronDown className="h-4 w-4" />
                 ) : (
                   <ChevronRight className="h-4 w-4" />
@@ -194,15 +248,10 @@ const AdminCategoriesPage: React.FC = () => {
                 <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                   /{node.slug}
                 </span>
-                <Badge variant={node.isActive ? "success" : "outline"}>
-                  {node.isActive ? "Active" : "Hidden"}
-                </Badge>
-                {node.parentId === null && (
-                  <Badge variant="secondary">Root</Badge>
-                )}
+                {!node.parentId && <Badge variant="secondary">Root</Badge>}
               </div>
               <p className="line-clamp-1 text-xs text-muted-foreground">
-                {node.description || "No description added yet."}
+                {node.description || "No description provided."}
               </p>
             </div>
           </div>
@@ -210,7 +259,7 @@ const AdminCategoriesPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="rounded-md border border-border bg-secondary/40 px-2 py-1">
-                {node.childrenCount} children
+                {node.childrenNodes.length} children
               </span>
               <span className="rounded-md border border-border bg-secondary/40 px-2 py-1">
                 {node.directProductCount} direct / {node.totalProductCount} total
@@ -263,7 +312,10 @@ const AdminCategoriesPage: React.FC = () => {
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => setDeleteTarget(node)}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(node);
+                }}
                 title="Delete category"
                 className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
@@ -273,21 +325,30 @@ const AdminCategoriesPage: React.FC = () => {
           </div>
         </div>
 
-        {hasChildren && isExpanded && (
+        {hasChildren && expanded && (
           <div className="space-y-2">
-            {node.children.map((child) => renderTreeNode(child))}
+            {node.childrenNodes.map((child) => renderTreeNode(child))}
           </div>
         )}
       </div>
     );
   };
 
-  const deleteChildrenCount = deleteTarget
-    ? getCategoryChildren(deleteTarget.id).length
-    : 0;
-  const deleteProductsCount = deleteTarget
-    ? getCategoryDirectProductCount(deleteTarget.id)
-    : 0;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await deleteCategory(deleteTarget.id).unwrap();
+      if (inspectTarget?.id === deleteTarget.id) {
+        setInspectTarget(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(
+        extractApiErrorMessage(err, "Failed to delete category."),
+      );
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -297,15 +358,26 @@ const AdminCategoriesPage: React.FC = () => {
             Category Management
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Organize root nursery collections, nested subcategories, URL slugs,
-            and category tree placement.
+            Manage live nursery categories, nested subcategories, cover uploads,
+            and tree placement.
           </p>
         </div>
 
-        <Button onClick={() => openCreateModal(null)} className="gap-2">
-          <Plus className="h-4 w-4" />
-          New Category
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => void refetch()}
+            title="Refresh categories"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+          <Button onClick={() => openCreateModal(null)} className="gap-2">
+            <Plus className="h-4 w-4" />
+            New Category
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -315,7 +387,7 @@ const AdminCategoriesPage: React.FC = () => {
             <CardTitle className="text-3xl">{categories.length}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Full flat catalog across all depths
+            Live categories in backend
           </CardContent>
         </Card>
         <Card>
@@ -324,7 +396,7 @@ const AdminCategoriesPage: React.FC = () => {
             <CardTitle className="text-3xl">{rootCategories.length}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Top-level storefront departments
+            Top-level departments
           </CardContent>
         </Card>
         <Card>
@@ -333,21 +405,38 @@ const AdminCategoriesPage: React.FC = () => {
             <CardTitle className="text-3xl">{totalSubcategories}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Nested branches inside parent trees
+            Nested under parent nodes
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Active Visibility</CardDescription>
-            <CardTitle className="text-3xl">
-              {activeCount}/{categories.length}
-            </CardTitle>
+            <CardDescription>Linked Products</CardDescription>
+            <CardTitle className="text-3xl">{products.length}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Published to customer navigation
+            Total catalog items
           </CardContent>
         </Card>
       </div>
+
+      {isError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          <span>
+            {extractApiErrorMessage(
+              error,
+              "Could not load categories from the backend.",
+            )}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardHeader className="pb-4">
@@ -364,17 +453,18 @@ const AdminCategoriesPage: React.FC = () => {
               </div>
 
               <Select
-                value={statusFilter}
-                onValueChange={(val) => setStatusFilter(val as StatusFilter)}
+                value={scopeFilter}
+                onValueChange={(val) => setScopeFilter(val as ScopeFilter)}
               >
-                <SelectTrigger className="w-full sm:w-44">
+                <SelectTrigger className="w-full sm:w-48">
                   <SelectValue placeholder="Filter scope" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Categories</SelectItem>
                   <SelectItem value="roots">Root Categories Only</SelectItem>
-                  <SelectItem value="active">Active Only</SelectItem>
-                  <SelectItem value="inactive">Hidden Only</SelectItem>
+                  <SelectItem value="subcategories">
+                    Subcategories Only
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -403,236 +493,243 @@ const AdminCategoriesPage: React.FC = () => {
         </CardHeader>
 
         <CardContent>
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList>
-              <TabsTrigger value="tree">
-                <FolderTree className="h-4 w-4" />
-                Tree View
-              </TabsTrigger>
-              <TabsTrigger value="table">
-                <TableIcon className="h-4 w-4" />
-                Table View ({filteredCategories.length})
-              </TabsTrigger>
-              <TabsTrigger value="roots">
-                <Layers className="h-4 w-4" />
-                Root Collections ({rootCategories.length})
-              </TabsTrigger>
-            </TabsList>
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              Loading categories from backend...
+            </div>
+          ) : (
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList>
+                <TabsTrigger value="tree">
+                  <FolderTree className="h-4 w-4" />
+                  Tree View
+                </TabsTrigger>
+                <TabsTrigger value="table">
+                  <TableIcon className="h-4 w-4" />
+                  Table View ({filteredCategories.length})
+                </TabsTrigger>
+                <TabsTrigger value="roots">
+                  <Layers className="h-4 w-4" />
+                  Root Collections ({rootCategories.length})
+                </TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="tree" className="space-y-2.5">
-              {categoryTree.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-                  No categories yet. Create your first root category to begin.
-                </div>
-              ) : (
-                categoryTree.map((node) => renderTreeNode(node))
-              )}
-            </TabsContent>
+              <TabsContent value="tree" className="space-y-2.5">
+                {treeNodes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+                    No categories in database yet. Create your first root
+                    category to begin.
+                  </div>
+                ) : (
+                  treeNodes.map((node) => renderTreeNode(node))
+                )}
+              </TabsContent>
 
-            <TabsContent value="table">
-              <div className="rounded-xl border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Parent</TableHead>
-                      <TableHead>Children</TableHead>
-                      <TableHead>Products</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredCategories.length === 0 ? (
+              <TabsContent value="table">
+                <div className="rounded-xl border border-border">
+                  <Table>
+                    <TableHeader>
                       <TableRow>
-                        <TableCell
-                          colSpan={6}
-                          className="py-10 text-center text-muted-foreground"
-                        >
-                          No matching categories found.
-                        </TableCell>
+                        <TableHead>Category</TableHead>
+                        <TableHead>Parent</TableHead>
+                        <TableHead>Children</TableHead>
+                        <TableHead>Products</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
-                    ) : (
-                      filteredCategories.map((cat) => {
-                        const parent = cat.parentId
-                          ? categoryById[cat.parentId]
-                          : null;
-                        const pathLabel = getCategoryPath(cat.id)
-                          .map((item) => item.name)
-                          .join(" / ");
-                        const childrenCount = getCategoryChildren(cat.id).length;
-                        const directProducts = getCategoryDirectProductCount(
-                          cat.id,
-                        );
-                        const totalProducts = getCategoryTotalProductCount(
-                          cat.id,
-                        );
+                    </TableHeader>
+                    <TableBody>
+                      {filteredCategories.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            className="py-10 text-center text-muted-foreground"
+                          >
+                            No matching categories found.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredCategories.map((cat) => {
+                          const parent = cat.parentId
+                            ? categoryById[cat.parentId]
+                            : cat.parent;
+                          const childrenCount =
+                            cat.children?.length ??
+                            categories.filter((c) => c.parentId === cat.id)
+                              .length;
+                          const directProducts = productCountMap[cat.id] ?? 0;
 
-                        return (
-                          <TableRow key={cat.id}>
-                            <TableCell>
-                              <div className="flex items-center gap-3">
-                                <img
-                                  src={cat.image}
-                                  alt={cat.name}
-                                  className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
-                                />
-                                <div className="min-w-0">
-                                  <p className="font-semibold text-foreground">
-                                    {cat.name}
-                                  </p>
-                                  <p className="font-mono text-xs text-muted-foreground">
-                                    /{cat.slug}
-                                  </p>
+                          return (
+                            <TableRow key={cat.id}>
+                              <TableCell>
+                                <div className="flex items-center gap-3">
+                                  {cat.image ? (
+                                    <img
+                                      src={cat.image}
+                                      alt={cat.name}
+                                      className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
+                                    />
+                                  ) : (
+                                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
+                                      <FolderTree className="h-4 w-4" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-foreground">
+                                      {cat.name}
+                                    </p>
+                                    <p className="font-mono text-xs text-muted-foreground">
+                                      /{cat.slug}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              {parent ? (
-                                <span
-                                  title={pathLabel}
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  {parent.name}
-                                </span>
-                              ) : (
-                                <Badge variant="secondary">Root</Badge>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-sm">
-                              {childrenCount}
-                            </TableCell>
-                            <TableCell className="text-sm">
-                              {directProducts} direct{" "}
-                              <span className="text-xs text-muted-foreground">
-                                ({totalProducts} subtree)
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={cat.isActive ? "success" : "outline"}
-                              >
-                                {cat.isActive ? "Active" : "Hidden"}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex justify-end gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setInspectTarget(cat)}
-                                  title="Inspect"
-                                  className="h-8 w-8"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setMoveTarget(cat)}
-                                  title="Move"
-                                  className="h-8 w-8"
-                                >
-                                  <ArrowRightLeft className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => openEditModal(cat)}
-                                  title="Edit"
-                                  className="h-8 w-8"
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setDeleteTarget(cat)}
-                                  title="Delete"
-                                  className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </TabsContent>
+                              </TableCell>
+                              <TableCell>
+                                {parent ? (
+                                  <span className="text-xs font-medium text-foreground">
+                                    {parent.name}
+                                  </span>
+                                ) : (
+                                  <Badge variant="secondary">Root</Badge>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-sm">
+                                {childrenCount}
+                              </TableCell>
+                              <TableCell className="text-sm">
+                                {directProducts}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setInspectTarget(cat)}
+                                    title="Inspect"
+                                    className="h-8 w-8"
+                                  >
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setMoveTarget(cat)}
+                                    title="Move"
+                                    className="h-8 w-8"
+                                  >
+                                    <ArrowRightLeft className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEditModal(cat)}
+                                    title="Edit"
+                                    className="h-8 w-8"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => {
+                                      setDeleteError(null);
+                                      setDeleteTarget(cat);
+                                    }}
+                                    title="Delete"
+                                    className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </TabsContent>
 
-            <TabsContent value="roots">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {rootCategories.map((root) => {
-                  const childCount = getCategoryChildren(root.id).length;
-                  const totalProducts = getCategoryTotalProductCount(root.id);
-                  return (
-                    <Card key={root.id} className="overflow-hidden">
-                      <div className="h-32 w-full overflow-hidden border-b border-border bg-muted">
-                        <img
-                          src={root.image}
-                          alt={root.name}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <CardHeader className="pb-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <CardTitle className="text-lg">{root.name}</CardTitle>
+              <TabsContent value="roots">
+                {rootCategories.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+                    No root categories found.
+                  </div>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {rootCategories.map((root) => {
+                      const childCount =
+                        root._count?.children ??
+                        categories.filter((c) => c.parentId === root.id).length;
+                      const prodCount =
+                        root._count?.products ?? productCountMap[root.id] ?? 0;
+
+                      return (
+                        <Card key={root.id} className="overflow-hidden">
+                          <div className="h-32 w-full overflow-hidden border-b border-border bg-muted">
+                            {root.image ? (
+                              <img
+                                src={root.image}
+                                alt={root.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="grid h-full place-items-center text-muted-foreground">
+                                <FolderTree className="h-8 w-8" />
+                              </div>
+                            )}
+                          </div>
+                          <CardHeader className="pb-2">
+                            <CardTitle className="text-lg">
+                              {root.name}
+                            </CardTitle>
                             <p className="font-mono text-xs text-muted-foreground">
                               /{root.slug}
                             </p>
-                          </div>
-                          <Badge
-                            variant={root.isActive ? "success" : "outline"}
-                          >
-                            {root.isActive ? "Active" : "Hidden"}
-                          </Badge>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-3">
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {root.description}
-                        </p>
-                        <div className="flex items-center justify-between text-xs font-medium">
-                          <span>{childCount} subcategories</span>
-                          <span className="text-primary">
-                            {totalProducts} products
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 pt-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="flex-1"
-                            onClick={() => setInspectTarget(root)}
-                          >
-                            Inspect
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="flex-1"
-                            onClick={() => openCreateModal(root.id)}
-                          >
-                            + Subcategory
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            </TabsContent>
-          </Tabs>
+                          </CardHeader>
+                          <CardContent className="space-y-3">
+                            <p className="line-clamp-2 text-xs text-muted-foreground">
+                              {root.description || "No description"}
+                            </p>
+                            <div className="flex items-center justify-between text-xs font-medium">
+                              <span>{childCount} subcategories</span>
+                              <span className="text-primary">
+                                {prodCount} direct products
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="flex-1"
+                                onClick={() => setInspectTarget(root)}
+                              >
+                                Inspect
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => openCreateModal(root.id)}
+                              >
+                                + Subcategory
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          )}
         </CardContent>
       </Card>
 
@@ -658,52 +755,52 @@ const AdminCategoriesPage: React.FC = () => {
 
       <Dialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Delete Category</DialogTitle>
             <DialogDescription>
-              Are you sure you want to remove{" "}
+              Are you sure you want to delete{" "}
               <span className="font-semibold text-foreground">
                 {deleteTarget?.name}
               </span>
-              ?
+              ? Note: categories with existing subcategories or products must be
+              emptied or moved first.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-lg border border-border bg-secondary/40 p-3 text-xs text-muted-foreground">
-            <p>
-              • {deleteChildrenCount} direct subcategories will be promoted to{" "}
-              {deleteTarget?.parentId ? "its parent category" : "root level"}.
+          {deleteError && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {deleteError}
             </p>
-            <p className="mt-1">
-              • {deleteProductsCount} directly assigned products will be
-              reassigned safely.
-            </p>
-          </div>
+          )}
 
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => setDeleteTarget(null)}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+              disabled={isDeleting}
             >
               Cancel
             </Button>
             <Button
               type="button"
               variant="destructive"
-              onClick={() => {
-                if (deleteTarget) {
-                  deleteCategory(deleteTarget.id);
-                  if (inspectTarget?.id === deleteTarget.id) {
-                    setInspectTarget(null);
-                  }
-                }
-                setDeleteTarget(null);
-              }}
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="gap-2"
             >
+              {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
               Delete Category
             </Button>
           </DialogFooter>

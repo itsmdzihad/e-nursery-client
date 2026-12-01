@@ -10,13 +10,11 @@ import {
   Truck,
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/BrandLogo";
-import { catalogProducts } from "@/data/products";
+import { useGetProductsQuery } from "@/store/features/catalog/productApi";
 import SideCart from "../ProductDetails/SideCart";
 
 const heroImage =
   "https://images.unsplash.com/photo-1591857177580-dc82b9ac4e1e?auto=format&fit=crop&w=2200&q=85";
-
-const bestSellingProducts = catalogProducts.slice(2, 7);
 
 const featureCards = [
   {
@@ -71,6 +69,10 @@ const Divider = () => (
 );
 
 const Home = () => {
+  const { data: products = [], isLoading: loadingProducts } =
+    useGetProductsQuery();
+  const bestSellingProducts = products.slice(0, 5);
+
   return (
     <main className="overflow-hidden bg-white">
       <section
@@ -113,7 +115,16 @@ const Home = () => {
           Best Selling This Month
         </h2>
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-          {bestSellingProducts.map((product) => (
+          {loadingProducts ? (
+            <p className="col-span-full py-10 text-center text-sm text-[#6b6f68]">
+              Loading nursery products...
+            </p>
+          ) : bestSellingProducts.length === 0 ? (
+            <p className="col-span-full py-10 text-center text-sm text-[#6b6f68]">
+              No products available yet. Add products from the Admin Dashboard.
+            </p>
+          ) : (
+            bestSellingProducts.map((product) => (
               <article
                 key={product.id}
                 className="group flex min-h-[470px] flex-col rounded-lg border border-[#d9ddd5] bg-white p-4 text-center shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl"
@@ -122,11 +133,13 @@ const Home = () => {
                   href={`/products/${product.id}`}
                   className="relative aspect-square overflow-hidden rounded-lg bg-[#eef0e9]"
                 >
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
+                  {product.images[0] && (
+                    <img
+                      src={product.images[0]}
+                      alt={product.name}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  )}
                   <span className="absolute left-3 top-3 bg-red-600 px-3 py-1 text-xs font-bold text-white">
                     LOOKING GOOD
                   </span>
@@ -141,7 +154,7 @@ const Home = () => {
                   {product.name}
                 </a>
                 <p className="mt-auto pt-4 font-bold text-[#173f2d]">
-                  {product.price}
+                  ৳{product.price.toLocaleString()}
                 </p>
                 <div className="mt-4 grid gap-2">
                   <SideCart product={product}>
@@ -157,7 +170,8 @@ const Home = () => {
                   </a>
                 </div>
               </article>
-            ))}
+            ))
+          )}
         </div>
         <div className="mt-5 flex justify-center gap-3">
           <span className="size-2.5 rounded-full bg-[#404040]" />

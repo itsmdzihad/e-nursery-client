@@ -18,11 +18,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useAdminCatalog } from "@/context/adminCatalogStore";
+import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
+import { useGetProductsQuery } from "@/store/features/catalog/productApi";
 
 const AdminOverviewPage: React.FC = () => {
-  const { categories, rootCategories, products, orders, payments, users } =
-    useAdminCatalog();
+  const { orders, payments, users } = useAdminCatalog();
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const { data: products = [] } = useGetProductsQuery();
 
+  const rootCount = categories.filter((c) => !c.parentId).length;
   const totalVariants = products.reduce((sum, p) => sum + p.sizes.length, 0);
   const paidRevenue = payments
     .filter((p) => p.status === "PAID")
@@ -42,22 +46,22 @@ const AdminOverviewPage: React.FC = () => {
           Admin Dashboard Overview
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage your e-nursery categories, products, orders, payments, and user
-          accounts from one workspace.
+          Manage your live e-nursery categories &amp; products alongside orders,
+          payments, and user accounts.
         </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Catalog</CardDescription>
+            <CardDescription>Live Catalog</CardDescription>
             <CardTitle className="text-3xl">
               {products.length} Products
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            {categories.length} categories ({rootCategories.length} root) ·{" "}
-            {totalVariants} sizes
+            {categories.length} categories ({rootCount} root) · {totalVariants}{" "}
+            sizes
           </CardContent>
         </Card>
         <Card>
@@ -98,7 +102,7 @@ const AdminOverviewPage: React.FC = () => {
               <div className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary">
                 <FolderTree className="h-5 w-5" />
               </div>
-              <Badge variant="success">Active</Badge>
+              <Badge variant="success">Live API</Badge>
             </div>
             <CardTitle className="pt-2 text-xl">Category Management</CardTitle>
             <CardDescription>
@@ -122,7 +126,7 @@ const AdminOverviewPage: React.FC = () => {
               <div className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary">
                 <Package className="h-5 w-5" />
               </div>
-              <Badge variant="success">Active</Badge>
+              <Badge variant="success">Live API</Badge>
             </div>
             <CardTitle className="pt-2 text-xl">Product Management</CardTitle>
             <CardDescription>

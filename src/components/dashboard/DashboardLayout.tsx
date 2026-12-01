@@ -28,9 +28,9 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { AdminCatalogProvider } from "@/context/AdminCatalogContext";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
 import { cn } from "@/lib/utils";
 import { baseApi } from "@/store/api/baseApi";
+import { useGetMyProfileQuery } from "@/store/features/auth/authApi";
 import { logout, selectCurrentUser } from "@/store/features/auth/authSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
@@ -80,9 +80,17 @@ const SidebarContent: React.FC<{
   onNavigate?: () => void;
   onLogout: () => void;
 }> = ({ onNavigate, onLogout }) => {
-  const { adminProfile } = useAdminCatalog();
   const authUser = useAppSelector(selectCurrentUser);
-  const displayName = authUser?.name || adminProfile.name;
+  const { data: profileRes } = useGetMyProfileQuery(undefined, {
+    skip: !authUser,
+  });
+  const liveUser = profileRes?.data ?? authUser;
+  const displayName =
+    liveUser?.name?.trim() ||
+    liveUser?.email?.split("@")[0] ||
+    "Admin";
+  const displayEmail = liveUser?.email || "Profile & Settings";
+  const displayAvatar = liveUser?.avatar || "";
   const initials = displayName
     .split(" ")
     .map((part) => part[0])
@@ -170,10 +178,10 @@ const SidebarContent: React.FC<{
           {({ isActive }) => (
             <>
               <div className="flex min-w-0 items-center gap-3">
-                {adminProfile.avatar ? (
+                {displayAvatar ? (
                   <img
-                    src={adminProfile.avatar}
-                    alt={adminProfile.name}
+                    src={displayAvatar}
+                    alt={displayName}
                     className="h-9 w-9 shrink-0 rounded-full border border-border object-cover"
                   />
                 ) : (
@@ -200,7 +208,7 @@ const SidebarContent: React.FC<{
                         : "text-muted-foreground",
                     )}
                   >
-                    Profile &amp; Settings
+                    {displayEmail}
                   </p>
                 </div>
               </div>
@@ -236,9 +244,16 @@ const SidebarContent: React.FC<{
 };
 
 const AdminHeaderProfileButton: React.FC = () => {
-  const { adminProfile } = useAdminCatalog();
   const authUser = useAppSelector(selectCurrentUser);
-  const displayName = authUser?.name || adminProfile.name;
+  const { data: profileRes } = useGetMyProfileQuery(undefined, {
+    skip: !authUser,
+  });
+  const liveUser = profileRes?.data ?? authUser;
+  const displayName =
+    liveUser?.name?.trim() ||
+    liveUser?.email?.split("@")[0] ||
+    "Admin";
+  const displayAvatar = liveUser?.avatar || "";
   const initials = displayName
     .split(" ")
     .map((part) => part[0])
@@ -252,9 +267,9 @@ const AdminHeaderProfileButton: React.FC = () => {
       className="hidden items-center gap-2 rounded-full border border-border bg-secondary/50 py-1 pl-1 pr-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-secondary sm:inline-flex"
       title="Admin Profile & Settings"
     >
-      {adminProfile.avatar ? (
+      {displayAvatar ? (
         <img
-          src={adminProfile.avatar}
+          src={displayAvatar}
           alt={displayName}
           className="h-7 w-7 rounded-full object-cover"
         />

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Layers, Plus, Trash2 } from "lucide-react";
+import { Layers, Loader2, Plus, Trash2 } from "lucide-react";
 import {
-  MultiImageUpload,
-  SingleImageUpload,
+  MultiFileUpload,
+  UploadImageSlot,
 } from "@/components/dashboard/ImageUploadField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,36 +25,40 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import {
-  AdminProduct,
-  AdminProductSize,
-  ProductFormValues,
-} from "@/types/dashboard";
+  ApiProduct,
+  UpdateProductImageInput,
+  UpdateProductSizeInput,
+  useCreateProductMutation,
+  useUpdateProductMutation,
+} from "@/store/features/catalog/productApi";
 
 interface ProductFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  editingProduct?: AdminProduct | null;
+  editingProduct?: ApiProduct | null;
 }
 
-const UNASSIGNED_CAT = "__none__";
+interface SizeDraft {
+  id: string;
+  isExisting: boolean;
+  isDirty: boolean;
+  name: string;
+  quantity: number;
+  price: number;
+  slots: UploadImageSlot[];
+}
 
-const makeDraftSize = (): AdminProductSize => ({
-  id: `draft-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`,
+const makeNewSizeDraft = (defaultPrice = 0): SizeDraft => ({
+  id: `size_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+  isExisting: false,
+  isDirty: true,
   name: "",
-  images: [],
   quantity: 10,
-  price: 0,
-});
-
-const emptyProductForm = (): ProductFormValues => ({
-  name: "",
-  description: "",
-  images: [],
-  price: 0,
-  categoryId: null,
-  sizes: [makeDraftSize()],
+  price: defaultPrice,
+  slots: [],
 });
 
 export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
@@ -62,102 +66,209 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
   onOpenChange,
   editingProduct,
 }) => {
-  const { categories, getCategoryPath, createProduct, updateProduct } =
-    useAdminCatalog();
-  const [form, setForm] = useState<ProductFormValues>(emptyProductForm);
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const [createProduct, { isLoading: isCreating }] =
+    useCreateProductMutation();
+  const [updateProduct, { isLoading: isUpdating }] =
+    useUpdateProductMutation();
+
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [price, setPrice] = useState<number>(0);
+  const [categoryId, setCategoryId] = useState("");
+  const [commonSlots, setCommonSlots] = useState<UploadImageSlot[]>([]);
+  const [sizes, setSizes] = useState<SizeDraft[]>([makeNewSizeDraft()]);
+  const [deletedSizeIds, setDeletedSizeIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
 
     if (editingProduct) {
-      setForm({
-        name: editingProduct.name,
-        description: editingProduct.description,
-        images: [...editingProduct.images],
-        price: editingProduct.price,
-        categoryId: editingProduct.categoryId,
-        sizes:
-          editingProduct.sizes.length > 0
-            ? editingProduct.sizes.map((s) => ({
-                ...s,
-                images: [...s.images],
-              }))
-            : [makeDraftSize()],
-      });
+      setName(editingProduct.name);
+      setDescription(editingProduct.description ?? "");
+      setPrice(Number(editingProduct.price) || 0);
+      setCategoryId(editingProduct.categoryId ?? "");
+      setCommonSlots(
+        editingProduct.images.slice(0, 3).map((url, idx) => ({
+          key: `existing-common-${idx}`,
+          previewUrl: url,
+          previousUrl: url,
+        })),
+      );
+      setSizes(
+        editingProduct.sizes.length > 0
+          ? editingProduct.sizes.map((s) => ({
+              id: s.id,
+              isExisting: true,
+              isDirty: false,
+              name: s.name,
+              quantity: Number(s.quantity) || 0,
+              price: Number(s.price) || 0,
+              slots: s.images.slice(0, 3).map((url, idx) => ({
+                key: `existing-size-${s.id}-${idx}`,
+                previewUrl: url,
+                previousUrl: url,
+              })),
+            }))
+          : [makeNewSizeDraft(Number(editingProduct.price) || 0)],
+      );
+      setDeletedSizeIds([]);
     } else {
-      setForm(emptyProductForm());
+      setName("");
+      setDescription("");
+      setPrice(0);
+      setCategoryId(categories[0]?.id ?? "");
+      setCommonSlots([]);
+      setSizes([makeNewSizeDraft()]);
+      setDeletedSizeIds([]);
     }
     setError(null);
-  }, [open, editingProduct]);
+  }, [open, editingProduct, categories]);
 
-  const updateSizeField = <K extends keyof AdminProductSize>(
+  const updateSizeField = <K extends keyof SizeDraft>(
     index: number,
     field: K,
-    value: AdminProductSize[K],
+    value: SizeDraft[K],
   ) => {
-    setForm((prev) => {
-      const nextSizes = [...prev.sizes];
-      nextSizes[index] = { ...nextSizes[index], [field]: value };
-      return { ...prev, sizes: nextSizes };
+    setSizes((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], [field]: value, isDirty: true };
+      return next;
     });
   };
 
   const addSizeRow = () => {
-    setForm((prev) => ({
-      ...prev,
-      sizes: [
-        ...prev.sizes,
-        {
-          ...makeDraftSize(),
-          price: prev.price || 0,
-        },
-      ],
-    }));
+    setSizes((prev) => [...prev, makeNewSizeDraft(price || 0)]);
   };
 
   const removeSizeRow = (index: number) => {
-    setForm((prev) => ({
-      ...prev,
-      sizes: prev.sizes.filter((_, i) => i !== index),
-    }));
+    const target = sizes[index];
+    if (target.isExisting) {
+      setDeletedSizeIds((prev) => [...prev, target.id]);
+    }
+    setSizes((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isBusy = isCreating || isUpdating;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) {
+    setError(null);
+
+    if (!name.trim()) {
       setError("Product name is required.");
       return;
     }
-    if (Number(form.price) <= 0) {
+    if (!categoryId) {
+      setError("Please select a category for this product.");
+      return;
+    }
+    if (Number(price) <= 0) {
       setError("Base price must be greater than 0.");
       return;
     }
-    const validSizes = form.sizes.filter((s) => s.name.trim().length > 0);
+
+    const validSizes = sizes.filter((s) => s.name.trim().length > 0);
     if (validSizes.length === 0) {
-      setError("Add at least one size variant with a label (e.g. 2-3 ft).");
+      setError("Add at least one size variant (e.g. 2-3 ft).");
       return;
     }
 
-    const payload: ProductFormValues = {
-      ...form,
-      price: Number(form.price),
-      images: form.images.map((u) => u.trim()).filter(Boolean),
-      sizes: validSizes.map((s) => ({
-        ...s,
-        name: s.name.trim(),
-        price: Number(s.price) || Number(form.price),
-        quantity: Math.max(0, Number(s.quantity) || 0),
-        images: s.images.map((u) => u.trim()).filter(Boolean),
-      })),
-    };
+    try {
+      if (!editingProduct) {
+        const commonFiles = commonSlots
+          .map((s) => s.file)
+          .filter((f): f is File => Boolean(f));
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, payload);
-    } else {
-      createProduct(payload);
+        if (commonFiles.length === 0) {
+          setError("Upload at least 1 common product image from your PC.");
+          return;
+        }
+
+        await createProduct({
+          name,
+          description,
+          price: Number(price),
+          categoryId,
+          images: commonFiles,
+          sizes: validSizes.map((s) => ({
+            clientId: s.id,
+            name: s.name,
+            quantity: Number(s.quantity),
+            price: Number(s.price) || Number(price),
+            files: s.slots
+              .map((slot) => slot.file)
+              .filter((f): f is File => Boolean(f)),
+          })),
+        }).unwrap();
+      } else {
+        const replacedImages: UpdateProductImageInput[] = commonSlots
+          .map((slot, idx) =>
+            slot.file && slot.previousUrl
+              ? {
+                  id: `images_${idx}`,
+                  previous: slot.previousUrl,
+                  file: slot.file,
+                }
+              : null,
+          )
+          .filter((item): item is UpdateProductImageInput => Boolean(item));
+
+        const sizeActions: UpdateProductSizeInput[] = [
+          ...deletedSizeIds.map(
+            (id): UpdateProductSizeInput => ({
+              action: "delete",
+              id,
+            }),
+          ),
+          ...validSizes
+            .filter((s) => !s.isExisting)
+            .map(
+              (s): UpdateProductSizeInput => ({
+                action: "add",
+                id: s.id,
+                name: s.name,
+                quantity: Number(s.quantity),
+                price: Number(s.price) || Number(price),
+                files: s.slots
+                  .map((slot) => slot.file)
+                  .filter((f): f is File => Boolean(f)),
+              }),
+            ),
+          ...validSizes
+            .filter((s) => s.isExisting && s.isDirty)
+            .map(
+              (s): UpdateProductSizeInput => ({
+                action: "update",
+                id: s.id,
+                name: s.name,
+                quantity: Number(s.quantity),
+                price: Number(s.price) || Number(price),
+                files: s.slots
+                  .map((slot) => slot.file)
+                  .filter((f): f is File => Boolean(f)),
+              }),
+            ),
+        ];
+
+        await updateProduct({
+          productId: editingProduct.id,
+          name,
+          description,
+          price: Number(price),
+          categoryId,
+          images: replacedImages.length > 0 ? replacedImages : undefined,
+          sizes: sizeActions.length > 0 ? sizeActions : undefined,
+        }).unwrap();
+      }
+
+      onOpenChange(false);
+    } catch (err) {
+      setError(
+        extractApiErrorMessage(err, "Failed to save product. Please retry."),
+      );
     }
-    onOpenChange(false);
   };
 
   return (
@@ -168,8 +279,8 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
             {editingProduct ? "Edit Product" : "Create New Product"}
           </DialogTitle>
           <DialogDescription>
-            Configure product details, upload gallery photos from your PC, link
-            a category, and manage size variants.
+            Upload nursery images from your PC (up to 3 common images and up to
+            3 per size), choose a category, and configure stock variants.
           </DialogDescription>
         </DialogHeader>
 
@@ -179,41 +290,25 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
               <Label htmlFor="prod-name">Product Name *</Label>
               <Input
                 id="prod-name"
-                value={form.name}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, name: e.target.value }))
-                }
+                value={name}
+                onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Acer Drummondii Tree"
                 className="h-10 text-sm placeholder:text-muted-foreground"
               />
             </div>
 
             <div className="space-y-2">
-              <Label>Category</Label>
-              <Select
-                value={form.categoryId ?? UNASSIGNED_CAT}
-                onValueChange={(val) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    categoryId: val === UNASSIGNED_CAT ? null : val,
-                  }))
-                }
-              >
+              <Label>Category *</Label>
+              <Select value={categoryId} onValueChange={setCategoryId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Choose category" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={UNASSIGNED_CAT}>Uncategorized</SelectItem>
-                  {categories.map((cat) => {
-                    const label = getCategoryPath(cat.id)
-                      .map((item) => item.name)
-                      .join(" / ");
-                    return (
-                      <SelectItem key={cat.id} value={cat.id}>
-                        {label}
-                      </SelectItem>
-                    );
-                  })}
+                  {categories.map((cat) => (
+                    <SelectItem key={cat.id} value={cat.id}>
+                      {cat.name} (/{cat.slug})
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -223,14 +318,9 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
               <Input
                 id="prod-price"
                 type="number"
-                min={0}
-                value={form.price || ""}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    price: Number(e.target.value),
-                  }))
-                }
+                min={1}
+                value={price || ""}
+                onChange={(e) => setPrice(Number(e.target.value))}
                 placeholder="9500"
                 className="h-10 text-sm placeholder:text-muted-foreground"
               />
@@ -238,14 +328,12 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="prod-desc">Description</Label>
+            <Label htmlFor="prod-desc">Description *</Label>
             <Textarea
               id="prod-desc"
               rows={3}
-              value={form.description}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, description: e.target.value }))
-              }
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder="Foliage notes, sunlight preference, and climate suitability..."
             />
           </div>
@@ -254,15 +342,34 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
 
           <div className="space-y-2.5">
             <div>
-              <h4 className="text-sm font-semibold">Product Gallery Images</h4>
+              <h4 className="text-sm font-semibold">
+                Product Gallery Images (Max 3)
+              </h4>
               <p className="text-xs text-muted-foreground">
-                Upload one or more photos directly from your PC (or add by URL).
+                {editingProduct
+                  ? "Click the refresh icon on an existing photo to replace it from your PC."
+                  : "Upload up to 3 common product images from your computer."}
               </p>
             </div>
-            <MultiImageUpload
-              values={form.images}
-              onChange={(nextImages) =>
-                setForm((prev) => ({ ...prev, images: nextImages }))
+
+            <MultiFileUpload
+              slots={commonSlots}
+              maxFiles={3}
+              onAddFiles={(newSlots) =>
+                setCommonSlots((prev) => [...prev, ...newSlots].slice(0, 3))
+              }
+              onReplaceSlot={
+                editingProduct
+                  ? (idx, file, previewUrl) =>
+                      setCommonSlots((prev) =>
+                        prev.map((slot, i) =>
+                          i === idx ? { ...slot, file, previewUrl } : slot,
+                        ),
+                      )
+                  : undefined
+              }
+              onRemoveSlot={(idx) =>
+                setCommonSlots((prev) => prev.filter((_, i) => i !== idx))
               }
             />
           </div>
@@ -275,11 +382,11 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                 <Layers className="h-4 w-4 text-primary" />
                 <div>
                   <h4 className="text-sm font-semibold">
-                    Size &amp; Stock Variants ({form.sizes.length})
+                    Size &amp; Stock Variants ({sizes.length})
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    Define height/pack sizes, per-size pricing, stock quantity,
-                    and optional variant photo.
+                    Define height/pack sizes, per-size pricing, stock, and up to
+                    3 variant photos.
                   </p>
                 </div>
               </div>
@@ -296,19 +403,22 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
             </div>
 
             <div className="space-y-3">
-              {form.sizes.map((size, index) => (
+              {sizes.map((size, index) => (
                 <div
                   key={size.id}
                   className="space-y-3 rounded-xl border border-border bg-secondary/35 p-3.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">Variant #{index + 1}</Badge>
+                    <Badge variant="secondary">
+                      {size.isExisting ? "Existing" : "New"} Variant #
+                      {index + 1}
+                    </Badge>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       onClick={() => removeSizeRow(index)}
-                      disabled={form.sizes.length <= 1}
+                      disabled={sizes.length <= 1}
                       className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="mr-1 h-3.5 w-3.5" />
@@ -365,18 +475,25 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs">Variant Image</Label>
-                    <SingleImageUpload
-                      compact
-                      value={size.images[0] ?? ""}
-                      onChange={(nextUrl) =>
+                    <Label className="text-xs">Variant Images (Max 3)</Label>
+                    <MultiFileUpload
+                      slots={size.slots}
+                      maxFiles={3}
+                      label="Upload variant photos from PC"
+                      onAddFiles={(newSlots) =>
                         updateSizeField(
                           index,
-                          "images",
-                          nextUrl ? [nextUrl] : [],
+                          "slots",
+                          [...size.slots, ...newSlots].slice(0, 3),
                         )
                       }
-                      label="Upload variant image from PC"
+                      onRemoveSlot={(slotIdx) =>
+                        updateSizeField(
+                          index,
+                          "slots",
+                          size.slots.filter((_, i) => i !== slotIdx),
+                        )
+                      }
                     />
                   </div>
                 </div>
@@ -395,10 +512,12 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={isBusy}
             >
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isBusy} className="gap-2">
+              {isBusy && <Loader2 className="h-4 w-4 animate-spin" />}
               {editingProduct ? "Save Product" : "Create Product"}
             </Button>
           </DialogFooter>
