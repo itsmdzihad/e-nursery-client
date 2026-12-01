@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Layers, Loader2, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  Loader2,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import {
   MultiFileUpload,
   UploadImageSlot,
@@ -78,6 +85,9 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
   const [categoryId, setCategoryId] = useState("");
   const [commonSlots, setCommonSlots] = useState<UploadImageSlot[]>([]);
   const [sizes, setSizes] = useState<SizeDraft[]>([makeNewSizeDraft()]);
+  const [expandedSizeIds, setExpandedSizeIds] = useState<
+    Record<string, boolean>
+  >({});
   const [deletedSizeIds, setDeletedSizeIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,7 +106,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
           previousUrl: url,
         })),
       );
-      setSizes(
+      const nextSizes: SizeDraft[] =
         editingProduct.sizes.length > 0
           ? editingProduct.sizes.map((s) => ({
               id: s.id,
@@ -111,16 +121,19 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                 previousUrl: url,
               })),
             }))
-          : [makeNewSizeDraft(Number(editingProduct.price) || 0)],
-      );
+          : [makeNewSizeDraft(Number(editingProduct.price) || 0)];
+      setSizes(nextSizes);
+      setExpandedSizeIds(nextSizes[0] ? { [nextSizes[0].id]: true } : {});
       setDeletedSizeIds([]);
     } else {
+      const initialSize = makeNewSizeDraft();
       setName("");
       setDescription("");
       setPrice(0);
       setCategoryId(categories[0]?.id ?? "");
       setCommonSlots([]);
-      setSizes([makeNewSizeDraft()]);
+      setSizes([initialSize]);
+      setExpandedSizeIds({ [initialSize.id]: true });
       setDeletedSizeIds([]);
     }
     setError(null);
@@ -138,8 +151,18 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
     });
   };
 
+  const toggleSizeExpanded = (sizeId: string) => {
+    setExpandedSizeIds((prev) => ({
+      ...prev,
+      [sizeId]: !prev[sizeId],
+    }));
+  };
+
   const addSizeRow = () => {
-    setSizes((prev) => [...prev, makeNewSizeDraft(price || 0)]);
+    const nextSize = makeNewSizeDraft(price || 0);
+    setSizes((prev) => [...prev, nextSize]);
+    // Auto-collapse previous size boxes and focus the newly added box.
+    setExpandedSizeIds({ [nextSize.id]: true });
   };
 
   const removeSizeRow = (index: number) => {
@@ -147,7 +170,18 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
     if (target.isExisting) {
       setDeletedSizeIds((prev) => [...prev, target.id]);
     }
-    setSizes((prev) => prev.filter((_, i) => i !== index));
+    const remaining = sizes.filter((_, i) => i !== index);
+    setSizes(remaining);
+    setExpandedSizeIds((prev) => {
+      const next = { ...prev };
+      delete next[target.id];
+      const anyStillOpen = remaining.some((s) => Boolean(next[s.id]));
+      if (!anyStillOpen && remaining.length > 0) {
+        const fallback = remaining[Math.max(0, index - 1)];
+        next[fallback.id] = true;
+      }
+      return next;
+    });
   };
 
   const isBusy = isCreating || isUpdating;
@@ -171,6 +205,9 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
 
     const validSizes = sizes.filter((s) => s.name.trim().length > 0);
     if (validSizes.length === 0) {
+      if (sizes[0]) {
+        setExpandedSizeIds({ [sizes[0].id]: true });
+      }
       setError("Add at least one size variant (e.g. 2-3 ft).");
       return;
     }
@@ -403,101 +440,144 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
             </div>
 
             <div className="space-y-3">
-              {sizes.map((size, index) => (
-                <div
-                  key={size.id}
-                  className="space-y-3 rounded-xl border border-border bg-secondary/35 p-3.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">
-                      {size.isExisting ? "Existing" : "New"} Variant #
-                      {index + 1}
-                    </Badge>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeSizeRow(index)}
-                      disabled={sizes.length <= 1}
-                      className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 className="mr-1 h-3.5 w-3.5" />
-                      Remove Size
-                    </Button>
-                  </div>
+              {sizes.map((size, index) => {
+                const isExpanded = Boolean(expandedSizeIds[size.id]);
+                const summaryName = size.name.trim() || "Unnamed size";
+                const summaryPrice = Number(size.price) || 0;
 
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Size Name *</Label>
-                      <Input
-                        value={size.name}
-                        onChange={(e) =>
-                          updateSizeField(index, "name", e.target.value)
-                        }
-                        placeholder="e.g. 2-3 ft"
-                        className="h-9 text-sm placeholder:text-muted-foreground"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Size Price (৳)</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={size.price || ""}
-                        onChange={(e) =>
-                          updateSizeField(
-                            index,
-                            "price",
-                            Number(e.target.value),
-                          )
-                        }
-                        placeholder="8000"
-                        className="h-9 text-sm placeholder:text-muted-foreground"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Stock Quantity</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={size.quantity}
-                        onChange={(e) =>
-                          updateSizeField(
-                            index,
-                            "quantity",
-                            Number(e.target.value),
-                          )
-                        }
-                        placeholder="10"
-                        className="h-9 text-sm placeholder:text-muted-foreground"
-                      />
-                    </div>
-                  </div>
+                return (
+                  <div
+                    key={size.id}
+                    className="rounded-xl border border-border bg-secondary/35 p-3.5 transition-colors hover:border-primary/40"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleSizeExpanded(size.id)}
+                        aria-expanded={isExpanded}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-primary" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        )}
+                        <Badge variant="secondary" className="shrink-0">
+                          {size.isExisting ? "Existing" : "New"} Variant #
+                          {index + 1}
+                        </Badge>
+                        {!isExpanded && (
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">
+                            <span
+                              className={
+                                size.name.trim()
+                                  ? "truncate font-medium text-foreground"
+                                  : "italic"
+                              }
+                            >
+                              {summaryName}
+                            </span>
+                            <span>• ৳{summaryPrice.toLocaleString()}</span>
+                            <span>• Stock: {size.quantity}</span>
+                            {size.slots.length > 0 && (
+                              <span>• {size.slots.length} photo(s)</span>
+                            )}
+                          </div>
+                        )}
+                      </button>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Variant Images (Max 3)</Label>
-                    <MultiFileUpload
-                      slots={size.slots}
-                      maxFiles={3}
-                      label="Upload variant photos from PC"
-                      onAddFiles={(newSlots) =>
-                        updateSizeField(
-                          index,
-                          "slots",
-                          [...size.slots, ...newSlots].slice(0, 3),
-                        )
-                      }
-                      onRemoveSlot={(slotIdx) =>
-                        updateSizeField(
-                          index,
-                          "slots",
-                          size.slots.filter((_, i) => i !== slotIdx),
-                        )
-                      }
-                    />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeSizeRow(index)}
+                        disabled={sizes.length <= 1}
+                        className="h-7 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />
+                        Remove Size
+                      </Button>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="mt-3 space-y-3 border-t border-border/60 pt-3">
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Size Name *</Label>
+                            <Input
+                              value={size.name}
+                              onChange={(e) =>
+                                updateSizeField(index, "name", e.target.value)
+                              }
+                              placeholder="e.g. 2-3 ft"
+                              className="h-9 text-sm placeholder:text-muted-foreground"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Size Price (৳)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={size.price || ""}
+                              onChange={(e) =>
+                                updateSizeField(
+                                  index,
+                                  "price",
+                                  Number(e.target.value),
+                                )
+                              }
+                              placeholder="8000"
+                              className="h-9 text-sm placeholder:text-muted-foreground"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Stock Quantity</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={size.quantity}
+                              onChange={(e) =>
+                                updateSizeField(
+                                  index,
+                                  "quantity",
+                                  Number(e.target.value),
+                                )
+                              }
+                              placeholder="10"
+                              className="h-9 text-sm placeholder:text-muted-foreground"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-xs">
+                            Variant Images (Max 3)
+                          </Label>
+                          <MultiFileUpload
+                            slots={size.slots}
+                            maxFiles={3}
+                            label="Upload variant photos from PC"
+                            onAddFiles={(newSlots) =>
+                              updateSizeField(
+                                index,
+                                "slots",
+                                [...size.slots, ...newSlots].slice(0, 3),
+                              )
+                            }
+                            onRemoveSlot={(slotIdx) =>
+                              updateSizeField(
+                                index,
+                                "slots",
+                                size.slots.filter((_, i) => i !== slotIdx),
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
