@@ -17,14 +17,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
 import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import { useGetProductsQuery } from "@/store/features/catalog/productApi";
+import { useGetAllOrdersQuery } from "@/store/features/order/orderApi";
+import { useGetAllPaymentsQuery } from "@/store/features/payment/paymentApi";
+import { useGetAllUsersQuery } from "@/store/features/user/userApi";
 
 const AdminOverviewPage: React.FC = () => {
-  const { orders, payments, users } = useAdminCatalog();
   const { data: categories = [] } = useGetCategoriesQuery();
   const { data: products = [] } = useGetProductsQuery();
+  const { data: ordersRes } = useGetAllOrdersQuery({ page: 1, limit: 50 });
+  const { data: paymentsRes } = useGetAllPaymentsQuery({ page: 1, limit: 50 });
+  const { data: usersRes } = useGetAllUsersQuery({ page: 1, limit: 50 });
+
+  const orders = ordersRes?.data ?? [];
+  const payments = paymentsRes?.data ?? [];
+  const users = usersRes?.data ?? [];
 
   const rootCount = categories.filter((c) => !c.parentId).length;
   const totalVariants = products.reduce((sum, p) => sum + p.sizes.length, 0);
@@ -46,8 +54,8 @@ const AdminOverviewPage: React.FC = () => {
           Admin Dashboard Overview
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage your live e-nursery categories &amp; products alongside orders,
-          payments, and user accounts.
+          Manage your live e-nursery categories, products, orders, payments, and
+          user accounts from one workspace.
         </p>
       </div>
 
@@ -67,7 +75,9 @@ const AdminOverviewPage: React.FC = () => {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Orders</CardDescription>
-            <CardTitle className="text-3xl">{orders.length}</CardTitle>
+            <CardTitle className="text-3xl">
+              {ordersRes?.meta.total ?? orders.length}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
             {activeOrders} active awaiting fulfillment
@@ -81,13 +91,15 @@ const AdminOverviewPage: React.FC = () => {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Across {payments.length} payment records
+            Across {paymentsRes?.meta.total ?? payments.length} payment records
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Users</CardDescription>
-            <CardTitle className="text-3xl">{users.length}</CardTitle>
+            <CardTitle className="text-3xl">
+              {usersRes?.meta.total ?? users.length}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
             {verifiedUsers} verified accounts
@@ -152,21 +164,21 @@ const AdminOverviewPage: React.FC = () => {
             to: "/dashboard/admin/orders",
             icon: ShoppingBag,
             note: "Track order pipeline, shipping address, and status updates",
-            count: `${orders.length} orders`,
+            count: `${ordersRes?.meta.total ?? orders.length} orders`,
           },
           {
             title: "Payments",
             to: "/dashboard/admin/payments",
             icon: CreditCard,
-            note: "Review transactions, gateway history, and issue refunds",
-            count: `${payments.length} transactions`,
+            note: "Review transactions, gateway attempts, and refund records",
+            count: `${paymentsRes?.meta.total ?? payments.length} transactions`,
           },
           {
             title: "Users",
             to: "/dashboard/admin/users",
             icon: Users,
             note: "Search by email, update roles, and toggle verification",
-            count: `${users.length} accounts`,
+            count: `${usersRes?.meta.total ?? users.length} accounts`,
           },
         ].map((mod) => {
           const Icon = mod.icon;

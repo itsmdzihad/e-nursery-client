@@ -1,5 +1,5 @@
-import React from "react";
-import { Mail, Phone, ShieldCheck, UserRound } from "lucide-react";
+import React, { useState } from "react";
+import { Mail, ShieldCheck, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -19,14 +19,19 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminUser, UserRole } from "@/types/dashboard";
+import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import { AuthRole, AuthUser } from "@/store/features/auth/authSlice";
+import {
+  useGetUserByIdQuery,
+  useUpdateUserRoleMutation,
+  useUpdateUserVerificationMutation,
+} from "@/store/features/user/userApi";
 
 interface UserInspectorSheetProps {
-  user: AdminUser | null;
+  user: AuthUser | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEdit: (user: AdminUser) => void;
+  onEdit: (user: AuthUser) => void;
 }
 
 export const UserInspectorSheet: React.FC<UserInspectorSheetProps> = ({
@@ -35,11 +40,38 @@ export const UserInspectorSheet: React.FC<UserInspectorSheetProps> = ({
   onOpenChange,
   onEdit,
 }) => {
-  const { users, updateUserRole, updateUserVerification } = useAdminCatalog();
+  const { data: freshUser } = useGetUserByIdQuery(user?.id ?? "", {
+    skip: !open || !user?.id,
+  });
+  const [updateUserRole, { isLoading: isUpdatingRole }] =
+    useUpdateUserRoleMutation();
+  const [updateUserVerification, { isLoading: isUpdatingVerified }] =
+    useUpdateUserVerificationMutation();
+  const [error, setError] = useState<string | null>(null);
 
   if (!user) return null;
 
-  const liveUser = users.find((u) => u.id === user.id) ?? user;
+  const liveUser = freshUser ?? user;
+  const displayName =
+    liveUser.name?.trim() || liveUser.email.split("@")[0] || "User";
+
+  const handleRoleChange = async (role: AuthRole) => {
+    setError(null);
+    try {
+      await updateUserRole({ userId: liveUser.id, role }).unwrap();
+    } catch (err) {
+      setError(extractApiErrorMessage(err, "Failed to update role."));
+    }
+  };
+
+  const handleVerificationChange = async (isVerified: boolean) => {
+    setError(null);
+    try {
+      await updateUserVerification({ userId: liveUser.id, isVerified }).unwrap();
+    } catch (err) {
+      setError(extractApiErrorMessage(err, "Failed to update verification."));
+    }
+  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -60,36 +92,40 @@ export const UserInspectorSheet: React.FC<UserInspectorSheetProps> = ({
               {liveUser.isVerified ? "Verified" : "Unverified"}
             </Badge>
           </div>
-          <SheetTitle className="pt-1 text-xl">{liveUser.name}</SheetTitle>
+          <SheetTitle className="pt-1 text-xl">{displayName}</SheetTitle>
           <SheetDescription className="font-mono text-xs">
             ID: {liveUser.id}
           </SheetDescription>
         </SheetHeader>
 
         <div className="mt-5 space-y-5">
+          {liveUser.avatar && (
+            <div className="flex justify-center">
+              <img
+                src={liveUser.avatar}
+                alt={displayName}
+                className="h-20 w-20 rounded-full border-2 border-primary/40 object-cover"
+              />
+            </div>
+          )}
+
           <div className="space-y-2.5 rounded-xl border border-border bg-card p-4 text-sm">
             <div className="flex items-center gap-2.5 text-foreground">
               <Mail className="h-4 w-4 text-primary" />
               <span>{liveUser.email}</span>
             </div>
-            <div className="flex items-center gap-2.5 text-foreground">
-              <Phone className="h-4 w-4 text-primary" />
-              <span>{liveUser.phone || "No phone set"}</span>
-            </div>
+            {liveUser.createdAt && (
+              <p className="text-xs text-muted-foreground">
+                Joined {new Date(liveUser.createdAt).toLocaleDateString()}
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-border bg-secondary/40 p-3.5">
-              <p className="text-xs text-muted-foreground">Orders Placed</p>
-              <p className="mt-1 text-2xl font-bold">{liveUser.ordersCount}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-secondary/40 p-3.5">
-              <p className="text-xs text-muted-foreground">Total Spent</p>
-              <p className="mt-1 text-2xl font-bold text-primary">
-                ৳{liveUser.totalSpent.toLocaleString()}
-              </p>
-            </div>
-          </div>
+          {error && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {error}
+            </p>
+          )}
 
           <Separator />
 
@@ -98,9 +134,8 @@ export const UserInspectorSheet: React.FC<UserInspectorSheetProps> = ({
               <Label className="text-xs">Account Role</Label>
               <Select
                 value={liveUser.role}
-                onValueChange={(val) =>
-                  updateUserRole(liveUser.id, val as UserRole)
-                }
+                disabled={isUpdatingRole}
+                onValueChange={(val) => void handleRoleChange(val as AuthRole)}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -116,13 +151,14 @@ export const UserInspectorSheet: React.FC<UserInspectorSheetProps> = ({
               <div>
                 <p className="text-sm font-medium">Verification Status</p>
                 <p className="text-xs text-muted-foreground">
-                  Toggle account verification
+                  Toggle account email verification
                 </p>
               </div>
               <Switch
                 checked={liveUser.isVerified}
+                disabled={isUpdatingVerified}
                 onCheckedChange={(checked) =>
-                  updateUserVerification(liveUser.id, checked)
+                  void handleVerificationChange(checked)
                 }
                 className="border border-border data-[state=checked]:bg-primary data-[state=unchecked]:bg-muted"
               />

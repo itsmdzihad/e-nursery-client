@@ -10,12 +10,12 @@ import {
   Loader2,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Sprout,
   Table as TableIcon,
   Trash2,
 } from "lucide-react";
+import { RefreshButton } from "@/components/dashboard/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,6 +75,7 @@ const AdminCategoriesPage: React.FC = () => {
   const {
     data: categories = [],
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
@@ -364,15 +365,11 @@ const AdminCategoriesPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={() => void refetch()}
+          <RefreshButton
+            onRefresh={refetch}
+            isFetching={isFetching}
             title="Refresh categories"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </Button>
+          />
           <Button onClick={() => openCreateModal(null)} className="gap-2">
             <Plus className="h-4 w-4" />
             New Category

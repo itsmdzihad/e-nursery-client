@@ -28,7 +28,6 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
 import {
   extractApiErrorMessage,
   useGetMyProfileQuery,
@@ -39,10 +38,15 @@ import {
   useVerifyOtpMutation,
 } from "@/store/features/auth/authApi";
 import { selectCurrentUser } from "@/store/features/auth/authSlice";
-import { useAppSelector } from "@/store/hooks";
+import {
+  selectAdminPreferences,
+  updatePreferences,
+} from "@/store/features/preferences/preferencesSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 const AdminProfilePage: React.FC = () => {
-  const { adminProfile, updateAdminProfile } = useAdminCatalog();
+  const dispatch = useAppDispatch();
+  const adminPrefs = useAppSelector(selectAdminPreferences);
   const { theme, toggleTheme } = useTheme();
   const currentUser = useAppSelector(selectCurrentUser);
 
@@ -81,13 +85,13 @@ const AdminProfilePage: React.FC = () => {
   } | null>(null);
 
   const [lowStockThreshold, setLowStockThreshold] = useState(
-    adminProfile.lowStockThreshold,
+    adminPrefs.lowStockThreshold,
   );
   const [emailOrderAlerts, setEmailOrderAlerts] = useState(
-    adminProfile.emailOrderAlerts,
+    adminPrefs.emailOrderAlerts,
   );
   const [emailPaymentAlerts, setEmailPaymentAlerts] = useState(
-    adminProfile.emailPaymentAlerts,
+    adminPrefs.emailPaymentAlerts,
   );
   const [prefsSaved, setPrefsSaved] = useState(false);
 
@@ -100,10 +104,10 @@ const AdminProfilePage: React.FC = () => {
   }, [liveUser]);
 
   useEffect(() => {
-    setLowStockThreshold(adminProfile.lowStockThreshold);
-    setEmailOrderAlerts(adminProfile.emailOrderAlerts);
-    setEmailPaymentAlerts(adminProfile.emailPaymentAlerts);
-  }, [adminProfile]);
+    setLowStockThreshold(adminPrefs.lowStockThreshold);
+    setEmailOrderAlerts(adminPrefs.emailOrderAlerts);
+    setEmailPaymentAlerts(adminPrefs.emailPaymentAlerts);
+  }, [adminPrefs]);
 
   const displayName = liveUser?.name || "Admin";
   const displayEmail = liveUser?.email || "";
@@ -265,11 +269,13 @@ const AdminProfilePage: React.FC = () => {
 
   const handleSavePreferences = (e: React.FormEvent) => {
     e.preventDefault();
-    updateAdminProfile({
-      lowStockThreshold: Math.max(1, Number(lowStockThreshold) || 5),
-      emailOrderAlerts,
-      emailPaymentAlerts,
-    });
+    dispatch(
+      updatePreferences({
+        lowStockThreshold: Math.max(1, Number(lowStockThreshold) || 5),
+        emailOrderAlerts,
+        emailPaymentAlerts,
+      }),
+    );
     setPrefsSaved(true);
     setTimeout(() => setPrefsSaved(false), 2500);
   };

@@ -1,15 +1,6 @@
 import React from "react";
 import { Clock, CreditCard, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -18,35 +9,29 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useAdminCatalog } from "@/context/adminCatalogStore";
-import { AdminPayment, PaymentStatus } from "@/types/dashboard";
-
-const PAYMENT_STATUSES: PaymentStatus[] = [
-  "PENDING",
-  "PAID",
-  "FAILED",
-  "CANCELLED",
-  "REFUNDED",
-];
+import {
+  ApiPayment,
+  useGetPaymentByIdQuery,
+} from "@/store/features/payment/paymentApi";
 
 interface PaymentInspectorSheetProps {
-  payment: AdminPayment | null;
+  payment: ApiPayment | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onOpenRefund: (payment: AdminPayment) => void;
 }
 
 export const PaymentInspectorSheet: React.FC<PaymentInspectorSheetProps> = ({
   payment,
   open,
   onOpenChange,
-  onOpenRefund,
 }) => {
-  const { payments, updatePaymentStatus } = useAdminCatalog();
+  const { data: freshPayment } = useGetPaymentByIdQuery(payment?.id ?? "", {
+    skip: !open || !payment?.id,
+  });
 
   if (!payment) return null;
 
-  const livePayment = payments.find((p) => p.id === payment.id) ?? payment;
+  const livePayment = freshPayment ?? payment;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -54,93 +39,38 @@ export const PaymentInspectorSheet: React.FC<PaymentInspectorSheetProps> = ({
         <SheetHeader className="text-left">
           <div className="flex flex-wrap items-center gap-2 pr-8">
             <Badge variant="secondary">{livePayment.method}</Badge>
+            <Badge variant="outline">
+              {livePayment.gateway || "Direct"}
+            </Badge>
             <span className="font-mono text-xs text-muted-foreground">
-              {livePayment.transactionId}
+              {livePayment.transactionId || livePayment.id.slice(0, 12)}
             </span>
           </div>
           <SheetTitle className="pt-1 text-xl">
-            ৳{livePayment.amount.toLocaleString()} · {livePayment.orderNumber}
+            ৳{livePayment.amount.toLocaleString()} {livePayment.currency}
           </SheetTitle>
           <SheetDescription>
-            {livePayment.customerName} ({livePayment.customerEmail})
+            {livePayment.order
+              ? `${livePayment.order.fullName} (${livePayment.order.phone}) · Order #${livePayment.orderId.slice(0, 8)}`
+              : `Order #${livePayment.orderId.slice(0, 8)}`}
           </SheetDescription>
         </SheetHeader>
 
         <div className="mt-5 space-y-5">
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-secondary/35 p-3.5 text-xs">
             <div>
-              <p className="text-muted-foreground">Gateway Reference</p>
-              <p className="mt-0.5 font-mono font-semibold text-foreground">
-                {livePayment.gatewayRef}
+              <p className="text-muted-foreground">Payment Status</p>
+              <p className="mt-0.5 font-semibold text-foreground">
+                {livePayment.status}
               </p>
             </div>
             <div>
-              <p className="text-muted-foreground">Currency</p>
+              <p className="text-muted-foreground">Order Status</p>
               <p className="mt-0.5 font-semibold text-foreground">
-                {livePayment.currency}
+                {livePayment.order?.status ?? "—"}
               </p>
             </div>
           </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs">Update Payment Status</Label>
-            <div className="flex items-center gap-2">
-              <Select
-                value={livePayment.status}
-                onValueChange={(val) =>
-                  updatePaymentStatus(livePayment.id, val as PaymentStatus)
-                }
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_STATUSES.map((st) => (
-                    <SelectItem key={st} value={st}>
-                      {st}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {livePayment.status === "PAID" && !livePayment.refund && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    onOpenChange(false);
-                    onOpenRefund(livePayment);
-                  }}
-                  className="gap-1.5"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Refund
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {livePayment.refund && (
-            <div className="space-y-1.5 rounded-xl border border-border bg-card p-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-sm font-semibold">
-                  <CreditCard className="h-4 w-4 text-primary" />
-                  Refund Record
-                </span>
-                <Badge variant="outline">{livePayment.refund.status}</Badge>
-              </div>
-              <p className="text-sm font-bold text-primary">
-                ৳{livePayment.refund.amount.toLocaleString()}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {livePayment.refund.reason}
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                Processed{" "}
-                {new Date(livePayment.refund.refundedAt).toLocaleString()}
-              </p>
-            </div>
-          )}
 
           <Separator />
 
@@ -148,27 +78,74 @@ export const PaymentInspectorSheet: React.FC<PaymentInspectorSheetProps> = ({
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary" />
               <h4 className="text-sm font-semibold">
-                Payment History ({livePayment.history.length})
+                Gateway Attempts ({livePayment.paymentAttempts.length})
               </h4>
             </div>
-            <div className="space-y-2.5">
-              {livePayment.history.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="rounded-xl border border-border bg-card p-3 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary" className="text-[10px]">
-                      {entry.status}
-                    </Badge>
-                    <span className="text-[11px] text-muted-foreground">
-                      {new Date(entry.timestamp).toLocaleString()}
-                    </span>
+            {livePayment.paymentAttempts.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No gateway attempts recorded for this payment yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {livePayment.paymentAttempts.map((attempt) => (
+                  <div
+                    key={attempt.id}
+                    className="rounded-xl border border-border bg-card p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="secondary" className="text-[10px]">
+                        {attempt.status}
+                      </Badge>
+                      <span className="text-[11px] text-muted-foreground">
+                        {new Date(attempt.attemptedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-mono text-foreground">
+                      {attempt.gatewayTransactionId}
+                    </p>
                   </div>
-                  <p className="mt-1.5 text-foreground">{entry.note}</p>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 text-primary" />
+              <h4 className="text-sm font-semibold">
+                Refund Records ({livePayment.refunds.length})
+              </h4>
             </div>
+            {livePayment.refunds.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No refunds recorded on this payment.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {livePayment.refunds.map((refund) => (
+                  <div
+                    key={refund.id}
+                    className="space-y-1 rounded-xl border border-border bg-card p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 font-semibold text-primary">
+                        <CreditCard className="h-3.5 w-3.5" />৳
+                        {refund.amount.toLocaleString()}
+                      </span>
+                      <Badge variant="outline">{refund.status}</Badge>
+                    </div>
+                    {refund.reason && (
+                      <p className="text-muted-foreground">{refund.reason}</p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      {new Date(refund.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </SheetContent>

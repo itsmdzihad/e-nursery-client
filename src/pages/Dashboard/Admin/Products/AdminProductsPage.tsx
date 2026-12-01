@@ -6,11 +6,11 @@ import {
   Package,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Table as TableIcon,
   Trash2,
 } from "lucide-react";
+import { RefreshButton } from "@/components/dashboard/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,6 +66,7 @@ const AdminProductsPage: React.FC = () => {
   const {
     data: products = [],
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
@@ -160,15 +161,11 @@ const AdminProductsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={() => void refetch()}
+          <RefreshButton
+            onRefresh={refetch}
+            isFetching={isFetching}
             title="Refresh products"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </Button>
+          />
           <Button onClick={openCreateModal} className="gap-2">
             <Plus className="h-4 w-4" />
             Add Product

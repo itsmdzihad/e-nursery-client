@@ -27,7 +27,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { AdminCatalogProvider } from "@/context/AdminCatalogContext";
 import { cn } from "@/lib/utils";
 import { baseApi } from "@/store/api/baseApi";
 import { useGetMyProfileQuery } from "@/store/features/auth/authApi";
@@ -308,9 +307,8 @@ const DashboardLayout: React.FC = () => {
   })();
 
   return (
-    <AdminCatalogProvider>
-      <div className="min-h-screen bg-background text-foreground">
-        <div className="flex min-h-screen">
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="flex min-h-screen">
           <aside className="hidden w-72 shrink-0 border-r border-border lg:block">
             <div className="sticky top-0 h-screen overflow-y-auto">
               <SidebarContent onLogout={handleLogout} />
@@ -396,7 +394,6 @@ const DashboardLayout: React.FC = () => {
           </div>
         </div>
       </div>
-    </AdminCatalogProvider>
   );
 };
 
