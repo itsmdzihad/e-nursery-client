@@ -1,20 +1,14 @@
 import React, { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   CreditCard,
   LayoutDashboard,
   LogOut,
   MapPin,
   Menu,
-  Moon,
   ShoppingBag,
   Sprout,
-  Store,
-  Sun,
-  UserRound,
 } from "lucide-react";
-import { BrandLogo } from "@/components/shared/BrandLogo";
-import { useTheme } from "@/components/theme/ThemeProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -57,12 +51,14 @@ const customerNavItems = [
   },
 ];
 
-const CustomerSidebar: React.FC<{
+const CustomerSidebarBody: React.FC<{
   onNavigate?: () => void;
   onLogout: () => void;
 }> = ({ onNavigate, onLogout }) => {
   const user = useAppSelector(selectCurrentUser);
-  const initials = (user?.name || "C")
+  const displayName =
+    user?.name?.trim() || user?.email?.split("@")[0] || "Customer";
+  const initials = displayName
     .split(" ")
     .map((p) => p[0])
     .join("")
@@ -70,21 +66,39 @@ const CustomerSidebar: React.FC<{
     .toUpperCase();
 
   return (
-    <div className="flex h-full flex-col justify-between bg-card px-4 py-5 text-card-foreground">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <Link to="/" onClick={onNavigate} className="flex items-center">
-            <BrandLogo variant="compact" />
-          </Link>
-          <Badge variant="secondary" className="shrink-0">
-            <Sprout className="h-3 w-3 text-primary" />
-            Customer
-          </Badge>
+    <div className="flex h-full flex-col justify-between gap-6">
+      <div className="space-y-5">
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/45 p-3">
+          {user?.avatar ? (
+            <img
+              src={user.avatar}
+              alt={displayName}
+              className="h-10 w-10 shrink-0 rounded-full border border-border object-cover"
+            />
+          ) : (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+              {initials}
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-sm font-bold text-foreground">
+                {displayName}
+              </p>
+              <Badge variant="success" className="px-1.5 py-0 text-[10px]">
+                <Sprout className="h-2.5 w-2.5" />
+                Customer
+              </Badge>
+            </div>
+            <p className="truncate text-xs text-muted-foreground">
+              {user?.email}
+            </p>
+          </div>
         </div>
 
         <div className="space-y-2">
-          <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Customer Portal
+          <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Customer Menu
           </p>
           <nav className="grid gap-1.5">
             {customerNavItems.map((item) => {
@@ -134,29 +148,8 @@ const CustomerSidebar: React.FC<{
         </div>
       </div>
 
-      <div className="space-y-3 pt-4">
+      <div className="space-y-3">
         <Separator />
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/45 p-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-            {initials}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">
-              {user?.name || "Customer"}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {user?.email}
-            </p>
-          </div>
-        </div>
-
-        <Button asChild variant="outline" className="w-full justify-start gap-2">
-          <Link to="/" onClick={onNavigate}>
-            <Store className="h-4 w-4" />
-            Back to Storefront
-          </Link>
-        </Button>
-
         <Button
           type="button"
           variant="ghost"
@@ -172,106 +165,51 @@ const CustomerSidebar: React.FC<{
 };
 
 const CustomerLayout: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const user = useAppSelector(selectCurrentUser);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleLogout = () => {
     dispatch(logout());
     dispatch(baseApi.util.resetApiState());
+    setMobileOpen(false);
     navigate("/login", { replace: true });
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="flex min-h-screen">
-        <aside className="hidden w-72 shrink-0 border-r border-border lg:block">
-          <div className="sticky top-0 h-screen overflow-y-auto">
-            <CustomerSidebar onLogout={handleLogout} />
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 border-b border-border bg-card/90 backdrop-blur-md">
-            <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-              <div className="flex items-center gap-3">
-                <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-                  <SheetTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="lg:hidden"
-                      aria-label="Open customer menu"
-                    >
-                      <Menu className="h-5 w-5" />
-                    </Button>
-                  </SheetTrigger>
-                  <SheetContent side="left" className="w-72 p-0">
-                    <SheetHeader className="sr-only">
-                      <SheetTitle>Customer Navigation</SheetTitle>
-                    </SheetHeader>
-                    <CustomerSidebar
-                      onNavigate={() => setMobileOpen(false)}
-                      onLogout={handleLogout}
-                    />
-                  </SheetContent>
-                </Sheet>
-
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="hidden h-2.5 w-2.5 rounded-full bg-[#49d33f] sm:inline-block" />
-                  <span className="text-muted-foreground">Customer</span>
-                  <span className="text-muted-foreground">/</span>
-                  <span className="font-semibold text-foreground">
-                    Demo Dashboard
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <Badge variant="secondary" className="hidden sm:inline-flex">
-                  <UserRound className="mr-1 h-3.5 w-3.5 text-primary" />
-                  {user?.name || "Customer"}
-                </Badge>
-
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={toggleTheme}
-                  aria-label={
-                    theme === "dark"
-                      ? "Switch to light theme"
-                      : "Switch to dark theme"
-                  }
-                >
-                  {theme === "dark" ? (
-                    <Sun className="h-4 w-4" />
-                  ) : (
-                    <Moon className="h-4 w-4" />
-                  )}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleLogout}
-                  className="hidden gap-1.5 sm:inline-flex"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Logout
-                </Button>
-              </div>
-            </div>
-          </header>
-
-          <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 lg:p-8">
-            <Outlet />
-          </main>
+    <main className="bg-white text-[#13231c]">
+      <section className="mx-auto max-w-[1400px] px-4 py-8 lg:px-6 lg:py-10">
+        <div className="mb-4 flex items-center justify-between lg:hidden">
+          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                <Menu className="h-4 w-4" />
+                Customer Menu
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-72 p-5">
+              <SheetHeader className="sr-only">
+                <SheetTitle>Customer Navigation</SheetTitle>
+              </SheetHeader>
+              <CustomerSidebarBody
+                onNavigate={() => setMobileOpen(false)}
+                onLogout={handleLogout}
+              />
+            </SheetContent>
+          </Sheet>
         </div>
-      </div>
-    </div>
+
+        <div className="grid gap-6 lg:grid-cols-[270px_1fr]">
+          <aside className="hidden rounded-xl border border-border bg-card p-4 shadow-sm lg:block lg:self-start">
+            <CustomerSidebarBody onLogout={handleLogout} />
+          </aside>
+
+          <div className="min-w-0">
+            <Outlet />
+          </div>
+        </div>
+      </section>
+    </main>
   );
 };
 

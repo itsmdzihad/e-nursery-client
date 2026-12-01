@@ -4,6 +4,7 @@ import {
   ArrowRightCircle,
   ChevronDown,
   Heart,
+  LayoutDashboard,
   LogOut,
   Menu,
   Moon,
@@ -15,8 +16,9 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { baseApi } from "@/store/api/baseApi";
+import { useGetMyProfileQuery } from "@/store/features/auth/authApi";
 import {
   getDashboardPathByRole,
   logout,
@@ -54,15 +56,36 @@ const Navbar: React.FC = () => {
   const dispatch = useAppDispatch();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const currentUser = useAppSelector(selectCurrentUser);
+  const { data: profileRes } = useGetMyProfileQuery(undefined, {
+    skip: !isAuthenticated,
+  });
+  const liveUser = profileRes?.data ?? currentUser;
+
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const dashboardPath = isAuthenticated
-    ? getDashboardPathByRole(currentUser?.role)
+    ? getDashboardPathByRole(liveUser?.role)
     : "/login";
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const handleLogout = () => {
     dispatch(logout());
     dispatch(baseApi.util.resetApiState());
+    setIsProfileMenuOpen(false);
     setIsMobileMenuOpen(false);
     navigate("/login");
   };
@@ -72,9 +95,7 @@ const Navbar: React.FC = () => {
     { label: "Advice & Guides", path: "/advice-guides" },
     { label: "Wholesale", path: "/wholesale" },
     { label: "Contact Us", path: "/contact" },
-    ...(isAuthenticated
-      ? [{ label: "Dashboard", path: dashboardPath }]
-      : [{ label: "Login / Register", path: "/login" }]),
+    ...(!isAuthenticated ? [{ label: "Login / Register", path: "/login" }] : []),
   ];
 
   const categoryLinks = [
@@ -87,6 +108,9 @@ const Navbar: React.FC = () => {
     { label: "Gifting and Memorials", path: "/gifting-and-memorials" },
     { label: "Gift Vouchers", path: "/gift-vouchers" },
   ];
+
+  const displayName =
+    liveUser?.name?.trim() || liveUser?.email?.split("@")[0] || "Account";
 
   return (
     <header className="bg-white">
@@ -109,17 +133,6 @@ const Navbar: React.FC = () => {
               <span className="absolute bottom-0 left-1/2 h-0.5 w-0 -translate-x-1/2 bg-[#49d33f] transition-all duration-200 group-hover:w-full" />
             </Link>
           ))}
-          {isAuthenticated && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Logout"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400"
-            >
-              <LogOut size={15} />
-              Logout
-            </button>
-          )}
         </nav>
 
         <div className="hidden shrink-0 items-center gap-3 lg:flex">
@@ -154,7 +167,7 @@ const Navbar: React.FC = () => {
             </span>
             <span className="font-semibold">৳0.00</span>
           </Link>
-          <form className="flex h-11 w-[270px] bg-[#f0f1ea]">
+          <form className="flex h-11 w-[250px] bg-[#f0f1ea]">
             <input
               className="min-w-0 flex-1 bg-transparent px-4 text-sm outline-none"
               type="search"
@@ -168,6 +181,62 @@ const Navbar: React.FC = () => {
               <Search size={22} />
             </button>
           </form>
+
+          {isAuthenticated && (
+            <div ref={profileMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+                className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border border-[#173f2d] bg-[#eef0e9] text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white dark:border-[#63d857] dark:bg-[#14241d] dark:text-[#63d857] dark:hover:bg-[#63d857] dark:hover:text-[#06100b]"
+                aria-label="Account menu"
+                aria-expanded={isProfileMenuOpen}
+                title={displayName}
+              >
+                {liveUser?.avatar ? (
+                  <img
+                    src={liveUser.avatar}
+                    alt={displayName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <UserRound size={20} />
+                )}
+              </button>
+
+              {isProfileMenuOpen && (
+                <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-lg">
+                  <div className="border-b border-border px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {displayName}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {liveUser?.email}
+                    </p>
+                  </div>
+
+                  <div className="mt-1 space-y-1">
+                    <Link
+                      to={dashboardPath}
+                      onClick={() => setIsProfileMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <LayoutDashboard className="size-4 text-primary" />
+                      <span>Dashboard</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+                    >
+                      <LogOut className="size-4" />
+                      <span>Logout</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3 lg:hidden">
@@ -180,7 +249,23 @@ const Navbar: React.FC = () => {
           >
             {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
           </button>
-          <UserRound size={23} />
+          {isAuthenticated && (
+            <Link
+              to={dashboardPath}
+              aria-label="Dashboard"
+              className="grid size-10 place-items-center overflow-hidden rounded-full border border-[#173f2d] bg-[#eef0e9] text-[#173f2d] dark:border-[#63d857] dark:bg-[#14241d] dark:text-[#63d857]"
+            >
+              {liveUser?.avatar ? (
+                <img
+                  src={liveUser.avatar}
+                  alt={displayName}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <UserRound size={19} />
+              )}
+            </Link>
+          )}
           <Link to="/shopping-cart" aria-label="Cart">
             <ShoppingBag size={24} />
           </Link>
@@ -207,6 +292,26 @@ const Navbar: React.FC = () => {
                 {link.label}
               </Link>
             ))}
+            {isAuthenticated && (
+              <>
+                <Link
+                  to={dashboardPath}
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="flex items-center gap-2 rounded-md px-3 py-3 transition-colors hover:bg-[#eef0e9]"
+                >
+                  <LayoutDashboard size={18} />
+                  Dashboard
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex items-center gap-2 rounded-md px-3 py-3 text-left text-red-600 hover:bg-red-500/10"
+                >
+                  <LogOut size={18} />
+                  Logout
+                </button>
+              </>
+            )}
           </nav>
         </div>
       )}

@@ -147,6 +147,32 @@ const routes = createBrowserRouter([
           />
         ),
       },
+      {
+        path: "dashboard/customer",
+        element: (
+          <RoleGuard allowedRoles={["CUSTOMER"]}>
+            <CustomerLayout />
+          </RoleGuard>
+        ),
+        children: [
+          {
+            index: true,
+            element: <CustomerDashboardPage />,
+          },
+          {
+            path: "orders",
+            element: <CustomerDashboardPage />,
+          },
+          {
+            path: "addresses",
+            element: <CustomerDashboardPage />,
+          },
+          {
+            path: "payments",
+            element: <CustomerDashboardPage />,
+          },
+        ],
+      },
     ],
   },
   {
@@ -188,32 +214,6 @@ const routes = createBrowserRouter([
       {
         path: "profile",
         element: <AdminProfilePage />,
-      },
-    ],
-  },
-  {
-    path: "/dashboard/customer",
-    element: (
-      <RoleGuard allowedRoles={["CUSTOMER"]}>
-        <CustomerLayout />
-      </RoleGuard>
-    ),
-    children: [
-      {
-        index: true,
-        element: <CustomerDashboardPage />,
-      },
-      {
-        path: "orders",
-        element: <CustomerDashboardPage />,
-      },
-      {
-        path: "addresses",
-        element: <CustomerDashboardPage />,
-      },
-      {
-        path: "payments",
-        element: <CustomerDashboardPage />,
       },
     ],
   },
