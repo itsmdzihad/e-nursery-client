@@ -9,7 +9,7 @@ import {
   TreePine,
   Truck,
 } from "lucide-react";
-import logo from "../../assets/icons/logo.png";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { catalogProducts } from "@/data/products";
 import SideCart from "../ProductDetails/SideCart";
 
@@ -65,7 +65,7 @@ const reasons = [
 const Divider = () => (
   <div className="mx-auto flex max-w-[1380px] items-center gap-4 px-4 py-10">
     <div className="h-px flex-1 bg-[#49d33f]" />
-    <img src={logo} alt="" className="size-16 object-contain" />
+    <BrandLogo variant="mark" className="size-12" />
     <div className="h-px flex-1 bg-[#49d33f]" />
   </div>
 );

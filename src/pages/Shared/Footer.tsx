@@ -1,5 +1,5 @@
 import { Facebook, Linkedin, Send, X } from "lucide-react";
-import logo from "../../assets/icons/logo.png";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 
 const Footer = () => {
   return (
@@ -7,7 +7,7 @@ const Footer = () => {
       <div className="mx-auto max-w-[1380px] border-t-2 border-[#547922] px-4 py-16">
         <div className="grid gap-12 lg:grid-cols-[1.1fr_2fr]">
           <div className="lg:border-r-2 lg:border-[#75a232] lg:pr-16">
-            <img src={logo} alt="Trees Direct" className="mb-8 h-16 w-80 object-contain object-left" />
+            <BrandLogo variant="full" className="mb-8 h-20 w-fit items-start" />
             <p className="max-w-md text-2xl font-medium leading-snug">
               Join our newsletter to stay up to date on features and releases.
             </p>

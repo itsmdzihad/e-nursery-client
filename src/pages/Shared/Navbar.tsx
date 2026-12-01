@@ -1,4 +1,4 @@
-import logo from "../../assets/icons/logo.png";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { Link } from "react-router-dom";
 import {
   ArrowRightCircle,
@@ -48,6 +48,7 @@ const Navbar: React.FC = () => {
     { label: "Advice & Guides", path: "/advice-guides" },
     { label: "Wholesale", path: "/wholesale" },
     { label: "Contact Us", path: "/contact" },
+    { label: "Dashboard", path: "/dashboard/admin/categories" },
     { label: "Login / Register", path: "/login" },
   ];
 
@@ -65,11 +66,10 @@ const Navbar: React.FC = () => {
   return (
     <header className="bg-white">
       <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-4 lg:px-6">
-        <Link to="/" className="shrink-0" aria-label="Trees Direct home">
-          <img
-            src={logo}
-            className="h-16 w-[240px] object-contain object-left md:h-20 lg:w-[320px]"
-            alt="Trees Direct"
+        <Link to="/" className="shrink-0" aria-label="E-Nursery home">
+          <BrandLogo
+            variant="full"
+            className="h-16 w-[210px] items-start md:h-20 lg:w-[250px]"
           />
         </Link>
 

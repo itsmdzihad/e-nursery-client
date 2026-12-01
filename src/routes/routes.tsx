@@ -1,14 +1,20 @@
 import App from "@/App";
+import DashboardLayout from "@/components/dashboard/DashboardLayout";
+import Login from "@/pages/Auth/Login";
+import Register from "@/pages/Auth/Register";
 import Cart from "@/pages/Cart/Cart";
+import AdminOverviewPage from "@/pages/Dashboard/Admin/AdminOverviewPage";
+import AdminStagePage from "@/pages/Dashboard/Admin/AdminStagePage";
+import AdminCategoriesPage from "@/pages/Dashboard/Admin/Categories/AdminCategoriesPage";
+import AdminProductsPage from "@/pages/Dashboard/Admin/Products/AdminProductsPage";
+import CustomerDashboardPage from "@/pages/Dashboard/Customer/CustomerDashboardPage";
 import Home from "@/pages/Home/Home";
+import InfoPage from "@/pages/Info/InfoPage";
 import Product from "@/pages/Product/Product";
 import ProductDetails from "@/pages/ProductDetails/ProductDetails";
 import TreeFinder from "@/pages/TreeFinder/TreeFinder";
-import InfoPage from "@/pages/Info/InfoPage";
-import Login from "@/pages/Auth/Login";
-import Register from "@/pages/Auth/Register";
 
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, Navigate } from "react-router-dom";
 
 const routes = createBrowserRouter([
   {
@@ -127,6 +133,81 @@ const routes = createBrowserRouter([
             intro="Give someone the freedom to choose the tree, shrub, or garden gift they love most."
           />
         ),
+      },
+    ],
+  },
+  {
+    path: "/dashboard",
+    element: <DashboardLayout />,
+    children: [
+      {
+        index: true,
+        element: <Navigate to="/dashboard/admin/categories" replace />,
+      },
+      {
+        path: "admin",
+        element: <AdminOverviewPage />,
+      },
+      {
+        path: "admin/categories",
+        element: <AdminCategoriesPage />,
+      },
+      {
+        path: "admin/products",
+        element: <AdminProductsPage />,
+      },
+      {
+        path: "admin/orders",
+        element: (
+          <AdminStagePage
+            title="Order Management"
+            description="Review customer orders, track fulfillment status, and manage payment status."
+            endpoints={[
+              "GET /orders",
+              "GET /orders/status/DELIVERED",
+              "GET /orders/admin/summary",
+              "PATCH /orders/{orderId}/status",
+              "PATCH /orders/{orderId}/payment-status",
+            ]}
+          />
+        ),
+      },
+      {
+        path: "admin/payments",
+        element: (
+          <AdminStagePage
+            title="Payments & Refunds"
+            description="Monitor nursery transactions, update payment statuses, and process refunds."
+            endpoints={[
+              "GET /api/v1/payments",
+              "PATCH /api/v1/payments/{paymentId}/status",
+              "POST /api/v1/payments/{paymentId}/refund",
+              "GET /api/v1/payments/{paymentId}/refund",
+            ]}
+          />
+        ),
+      },
+      {
+        path: "admin/users",
+        element: (
+          <AdminStagePage
+            title="User Management"
+            description="Manage customer and admin accounts, role assignments, and verification status."
+            endpoints={[
+              "GET /users/",
+              "GET /users/email",
+              "GET /users/{userId}",
+              "PATCH /users/{userId}",
+              "PATCH /users/{userId}/role",
+              "PATCH /users/{userId}/verification",
+              "DELETE /users/{userId}",
+            ]}
+          />
+        ),
+      },
+      {
+        path: "customer",
+        element: <CustomerDashboardPage />,
       },
     ],
   },

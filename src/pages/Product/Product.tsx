@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import logo from "../../assets/icons/logo.png";
+import { BrandLogo } from "@/components/shared/BrandLogo";
 import { catalogProducts } from "@/data/products";
 import SideCart from "../ProductDetails/SideCart";
 
@@ -33,7 +33,7 @@ const categories = [
 const Divider = () => (
   <div className="mx-auto flex max-w-[1380px] items-center gap-4 px-4 py-8">
     <div className="h-px flex-1 bg-[#49d33f]" />
-    <img src={logo} alt="" className="size-16 object-contain" />
+    <BrandLogo variant="mark" className="size-12" />
     <div className="h-px flex-1 bg-[#49d33f]" />
   </div>
 );
