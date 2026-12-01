@@ -1,0 +1,186 @@
+import { baseApi } from "@/store/api/baseApi";
+import {
+  AuthUser,
+  logout,
+  setCredentials,
+  setPendingVerificationEmail,
+} from "./authSlice";
+
+export type OtpPurpose =
+  | "SIGN_UP"
+  | "LOGIN"
+  | "RESET_PASSWORD"
+  | "FORGOT_PASSWORD";
+
+export interface ApiResponse<T> {
+  success: boolean;
+  statusCode: number;
+  message: string;
+  data: T;
+}
+
+export interface RegisterPayload {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface VerifyOtpPayload {
+  email: string;
+  otp: string;
+  purpose: OtpPurpose;
+}
+
+export interface ResendOtpPayload {
+  email: string;
+  purpose: OtpPurpose;
+}
+
+export interface ForgotPasswordSendOtpPayload {
+  email: string;
+}
+
+export interface ForgotPasswordResetPayload {
+  password: string;
+  confirmPassword: string;
+}
+
+export const extractApiErrorMessage = (
+  error: unknown,
+  fallback = "Something went wrong. Please try again.",
+): string => {
+  if (!error || typeof error !== "object") return fallback;
+  const errObj = error as {
+    data?: { message?: string; errorMessages?: Array<{ message?: string }> };
+    error?: string;
+    message?: string;
+  };
+  if (errObj.data?.message) return errObj.data.message;
+  if (errObj.data?.errorMessages?.[0]?.message) {
+    return errObj.data.errorMessages[0].message;
+  }
+  if (errObj.error) return errObj.error;
+  if (errObj.message) return errObj.message;
+  return fallback;
+};
+
+export const authApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    registerUser: builder.mutation<ApiResponse<unknown>, RegisterPayload>({
+      query: (body) => ({
+        url: "/auth/register",
+        method: "POST",
+        body,
+      }),
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          dispatch(setPendingVerificationEmail(arg.email));
+        } catch {
+          // Handled by caller UI
+        }
+      },
+    }),
+
+    verifyOtp: builder.mutation<ApiResponse<unknown>, VerifyOtpPayload>({
+      query: (body) => ({
+        url: "/auth/verify-otp",
+        method: "POST",
+        body,
+      }),
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          if (arg.purpose === "SIGN_UP") {
+            dispatch(setPendingVerificationEmail(null));
+          }
+        } catch {
+          // Handled by caller UI
+        }
+      },
+    }),
+
+    resendOtp: builder.mutation<ApiResponse<unknown>, ResendOtpPayload>({
+      query: (body) => ({
+        url: "/auth/resend-otp",
+        method: "POST",
+        body,
+      }),
+    }),
+
+    loginUser: builder.mutation<ApiResponse<AuthUser>, LoginPayload>({
+      query: (body) => ({
+        url: "/auth/login",
+        method: "POST",
+        body,
+      }),
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.data) {
+            dispatch(setCredentials(data.data));
+          }
+        } catch {
+          // Handled by caller UI
+        }
+      },
+      invalidatesTags: ["AuthUser", "Profile"],
+    }),
+
+    sendForgotPasswordOtp: builder.mutation<
+      ApiResponse<unknown>,
+      ForgotPasswordSendOtpPayload
+    >({
+      query: (body) => ({
+        url: "/auth/forgot-password/send-otp",
+        method: "POST",
+        body,
+      }),
+    }),
+
+    forgotPasswordReset: builder.mutation<
+      ApiResponse<unknown>,
+      ForgotPasswordResetPayload
+    >({
+      query: (body) => ({
+        url: "/auth/forgot-password",
+        method: "PATCH",
+        body,
+      }),
+    }),
+
+    getMyProfile: builder.query<ApiResponse<AuthUser>, void>({
+      query: () => "/users/me",
+      providesTags: ["AuthUser", "Profile"],
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.data) {
+            dispatch(setCredentials(data.data));
+          }
+        } catch (err) {
+          const status = (err as { error?: { status?: number } })?.error
+            ?.status;
+          if (status === 401 || status === 403) {
+            dispatch(logout());
+          }
+        }
+      },
+    }),
+  }),
+});
+
+export const {
+  useRegisterUserMutation,
+  useVerifyOtpMutation,
+  useResendOtpMutation,
+  useLoginUserMutation,
+  useSendForgotPasswordOtpMutation,
+  useForgotPasswordResetMutation,
+  useGetMyProfileQuery,
+} = authApi;

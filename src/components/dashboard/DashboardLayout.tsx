@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   CreditCard,
   FolderTree,
   LayoutDashboard,
+  LogOut,
   Menu,
   Moon,
   Package,
@@ -29,6 +30,9 @@ import {
 import { AdminCatalogProvider } from "@/context/AdminCatalogContext";
 import { useAdminCatalog } from "@/context/adminCatalogStore";
 import { cn } from "@/lib/utils";
+import { baseApi } from "@/store/api/baseApi";
+import { logout, selectCurrentUser } from "@/store/features/auth/authSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 type NavItem = {
   label: string;
@@ -72,11 +76,14 @@ const adminNavItems: NavItem[] = [
   },
 ];
 
-const SidebarContent: React.FC<{ onNavigate?: () => void }> = ({
-  onNavigate,
-}) => {
+const SidebarContent: React.FC<{
+  onNavigate?: () => void;
+  onLogout: () => void;
+}> = ({ onNavigate, onLogout }) => {
   const { adminProfile } = useAdminCatalog();
-  const initials = adminProfile.name
+  const authUser = useAppSelector(selectCurrentUser);
+  const displayName = authUser?.name || adminProfile.name;
+  const initials = displayName
     .split(" ")
     .map((part) => part[0])
     .join("")
@@ -183,7 +190,7 @@ const SidebarContent: React.FC<{ onNavigate?: () => void }> = ({
                 )}
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">
-                    {adminProfile.name}
+                    {displayName}
                   </p>
                   <p
                     className={cn(
@@ -214,6 +221,15 @@ const SidebarContent: React.FC<{ onNavigate?: () => void }> = ({
             Back to Storefront
           </Link>
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onLogout}
+          className="w-full justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
+          <LogOut className="h-4 w-4" />
+          Logout
+        </Button>
       </div>
     </div>
   );
@@ -221,7 +237,9 @@ const SidebarContent: React.FC<{ onNavigate?: () => void }> = ({
 
 const AdminHeaderProfileButton: React.FC = () => {
   const { adminProfile } = useAdminCatalog();
-  const initials = adminProfile.name
+  const authUser = useAppSelector(selectCurrentUser);
+  const displayName = authUser?.name || adminProfile.name;
+  const initials = displayName
     .split(" ")
     .map((part) => part[0])
     .join("")
@@ -237,7 +255,7 @@ const AdminHeaderProfileButton: React.FC = () => {
       {adminProfile.avatar ? (
         <img
           src={adminProfile.avatar}
-          alt={adminProfile.name}
+          alt={displayName}
           className="h-7 w-7 rounded-full object-cover"
         />
       ) : (
@@ -245,7 +263,7 @@ const AdminHeaderProfileButton: React.FC = () => {
           {initials}
         </span>
       )}
-      <span>{adminProfile.name}</span>
+      <span>{displayName}</span>
     </Link>
   );
 };
@@ -253,7 +271,15 @@ const AdminHeaderProfileButton: React.FC = () => {
 const DashboardLayout: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleLogout = () => {
+    dispatch(logout());
+    dispatch(baseApi.util.resetApiState());
+    navigate("/login", { replace: true });
+  };
 
   const pageTitle = (() => {
     if (location.pathname.includes("/categories")) return "Categories";
@@ -272,7 +298,7 @@ const DashboardLayout: React.FC = () => {
         <div className="flex min-h-screen">
           <aside className="hidden w-72 shrink-0 border-r border-border lg:block">
             <div className="sticky top-0 h-screen overflow-y-auto">
-              <SidebarContent />
+              <SidebarContent onLogout={handleLogout} />
             </div>
           </aside>
 
@@ -297,6 +323,7 @@ const DashboardLayout: React.FC = () => {
                       </SheetHeader>
                       <SidebarContent
                         onNavigate={() => setMobileOpen(false)}
+                        onLogout={handleLogout}
                       />
                     </SheetContent>
                   </Sheet>

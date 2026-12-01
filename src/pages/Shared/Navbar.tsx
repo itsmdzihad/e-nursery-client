@@ -1,9 +1,10 @@
 import { BrandLogo } from "@/components/shared/BrandLogo";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRightCircle,
   ChevronDown,
   Heart,
+  LogOut,
   Menu,
   Moon,
   Search,
@@ -15,6 +16,14 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { useState } from "react";
+import { baseApi } from "@/store/api/baseApi";
+import {
+  getDashboardPathByRole,
+  logout,
+  selectCurrentUser,
+  selectIsAuthenticated,
+} from "@/store/features/auth/authSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 const megaMenus: Record<string, string[]> = {
   Trees: [
@@ -41,15 +50,31 @@ const megaMenus: Record<string, string[]> = {
 
 const Navbar: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
+  const isAuthenticated = useAppSelector(selectIsAuthenticated);
+  const currentUser = useAppSelector(selectCurrentUser);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const dashboardPath = isAuthenticated
+    ? getDashboardPathByRole(currentUser?.role)
+    : "/login";
+
+  const handleLogout = () => {
+    dispatch(logout());
+    dispatch(baseApi.util.resetApiState());
+    setIsMobileMenuOpen(false);
+    navigate("/login");
+  };
 
   const primaryLinks = [
     { label: "Meet Us", path: "/about" },
     { label: "Advice & Guides", path: "/advice-guides" },
     { label: "Wholesale", path: "/wholesale" },
     { label: "Contact Us", path: "/contact" },
-    { label: "Dashboard", path: "/dashboard/admin/categories" },
-    { label: "Login / Register", path: "/login" },
+    ...(isAuthenticated
+      ? [{ label: "Dashboard", path: dashboardPath }]
+      : [{ label: "Login / Register", path: "/login" }]),
   ];
 
   const categoryLinks = [
@@ -84,6 +109,17 @@ const Navbar: React.FC = () => {
               <span className="absolute bottom-0 left-1/2 h-0.5 w-0 -translate-x-1/2 bg-[#49d33f] transition-all duration-200 group-hover:w-full" />
             </Link>
           ))}
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Logout"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400"
+            >
+              <LogOut size={15} />
+              Logout
+            </button>
+          )}
         </nav>
 
         <div className="hidden shrink-0 items-center gap-3 lg:flex">

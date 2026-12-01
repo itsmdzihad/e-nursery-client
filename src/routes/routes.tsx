@@ -1,5 +1,11 @@
 import App from "@/App";
+import {
+  DashboardRoleRedirect,
+  RoleGuard,
+} from "@/components/auth/RoleGuard";
+import CustomerLayout from "@/components/dashboard/CustomerLayout";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
+import ForgotPassword from "@/pages/Auth/ForgotPassword";
 import Login from "@/pages/Auth/Login";
 import Register from "@/pages/Auth/Register";
 import Cart from "@/pages/Cart/Cart";
@@ -17,7 +23,7 @@ import Product from "@/pages/Product/Product";
 import ProductDetails from "@/pages/ProductDetails/ProductDetails";
 import TreeFinder from "@/pages/TreeFinder/TreeFinder";
 
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
 
 const routes = createBrowserRouter([
   {
@@ -93,6 +99,10 @@ const routes = createBrowserRouter([
         element: <Register />,
       },
       {
+        path: "forgot-password",
+        element: <ForgotPassword />,
+      },
+      {
         path: "hedging",
         element: (
           <InfoPage
@@ -141,42 +151,68 @@ const routes = createBrowserRouter([
   },
   {
     path: "/dashboard",
-    element: <DashboardLayout />,
+    element: <DashboardRoleRedirect />,
+  },
+  {
+    path: "/dashboard/admin",
+    element: (
+      <RoleGuard allowedRoles={["ADMIN"]}>
+        <DashboardLayout />
+      </RoleGuard>
+    ),
     children: [
       {
         index: true,
-        element: <Navigate to="/dashboard/admin/categories" replace />,
-      },
-      {
-        path: "admin",
         element: <AdminOverviewPage />,
       },
       {
-        path: "admin/categories",
+        path: "categories",
         element: <AdminCategoriesPage />,
       },
       {
-        path: "admin/products",
+        path: "products",
         element: <AdminProductsPage />,
       },
       {
-        path: "admin/orders",
+        path: "orders",
         element: <AdminOrdersPage />,
       },
       {
-        path: "admin/payments",
+        path: "payments",
         element: <AdminPaymentsPage />,
       },
       {
-        path: "admin/users",
+        path: "users",
         element: <AdminUsersPage />,
       },
       {
-        path: "admin/profile",
+        path: "profile",
         element: <AdminProfilePage />,
       },
+    ],
+  },
+  {
+    path: "/dashboard/customer",
+    element: (
+      <RoleGuard allowedRoles={["CUSTOMER"]}>
+        <CustomerLayout />
+      </RoleGuard>
+    ),
+    children: [
       {
-        path: "customer",
+        index: true,
+        element: <CustomerDashboardPage />,
+      },
+      {
+        path: "orders",
+        element: <CustomerDashboardPage />,
+      },
+      {
+        path: "addresses",
+        element: <CustomerDashboardPage />,
+      },
+      {
+        path: "payments",
         element: <CustomerDashboardPage />,
       },
     ],
