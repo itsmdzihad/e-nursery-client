@@ -54,9 +54,13 @@ const Login: React.FC = () => {
 
   useEffect(() => {
     if (isAuthenticated && currentUser) {
-      navigate(getDashboardPathByRole(currentUser.role), { replace: true });
+      const target =
+        state?.from && currentUser.role === "CUSTOMER"
+          ? state.from
+          : getDashboardPathByRole(currentUser.role);
+      navigate(target, { replace: true });
     }
-  }, [isAuthenticated, currentUser, navigate]);
+  }, [isAuthenticated, currentUser, navigate, state?.from]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,7 +79,10 @@ const Login: React.FC = () => {
       }).unwrap();
 
       const loggedInUser = res?.data;
-      const target = getDashboardPathByRole(loggedInUser?.role);
+      const target =
+        state?.from && loggedInUser?.role === "CUSTOMER"
+          ? state.from
+          : getDashboardPathByRole(loggedInUser?.role);
       navigate(target, { replace: true });
     } catch (err) {
       const msg = extractApiErrorMessage(

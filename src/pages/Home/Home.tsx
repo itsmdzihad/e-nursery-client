@@ -9,9 +9,14 @@ import {
   TreePine,
   Truck,
 } from "lucide-react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/components/shared/BrandLogo";
-import { useGetProductsQuery } from "@/store/features/catalog/productApi";
-import SideCart from "../ProductDetails/SideCart";
+import { useCart } from "@/hooks/useCart";
+import {
+  ApiProduct,
+  useGetProductsQuery,
+} from "@/store/features/catalog/productApi";
 
 const heroImage =
   "https://images.unsplash.com/photo-1591857177580-dc82b9ac4e1e?auto=format&fit=crop&w=2200&q=85";
@@ -69,9 +74,28 @@ const Divider = () => (
 );
 
 const Home = () => {
+  const navigate = useNavigate();
   const { data: products = [], isLoading: loadingProducts } =
     useGetProductsQuery();
+  const { addToCart, isMutating } = useCart();
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
   const bestSellingProducts = products.slice(0, 5);
+
+  const handleCartAction = async (product: ApiProduct, goCheckout: boolean) => {
+    setCartNotice(null);
+    const res = await addToCart({
+      product,
+      quantity: 1,
+      openDrawer: !goCheckout,
+    });
+    if (!res.ok) {
+      setCartNotice(res.message ?? "Could not add this product to basket.");
+      return;
+    }
+    if (goCheckout) {
+      navigate("/checkout");
+    }
+  };
 
   return (
     <main className="overflow-hidden bg-white">
@@ -114,6 +138,11 @@ const Home = () => {
         <h2 className="mb-6 text-center text-3xl font-bold">
           Best Selling This Month
         </h2>
+        {cartNotice && (
+          <p className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2 text-center text-sm font-medium text-destructive">
+            {cartNotice}
+          </p>
+        )}
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
           {loadingProducts ? (
             <p className="col-span-full py-10 text-center text-sm text-[#6b6f68]">
@@ -157,17 +186,22 @@ const Home = () => {
                   ৳{product.price.toLocaleString()}
                 </p>
                 <div className="mt-4 grid gap-2">
-                  <SideCart product={product}>
-                    <button className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white">
-                      Add to Basket
-                    </button>
-                  </SideCart>
-                  <a
-                    href="/shopping-cart"
-                    className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d]"
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => void handleCartAction(product, false)}
+                    className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    Add to Basket
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => void handleCartAction(product, true)}
+                    className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white disabled:opacity-50"
                   >
                     Buy Now
-                  </a>
+                  </button>
                 </div>
               </article>
             ))

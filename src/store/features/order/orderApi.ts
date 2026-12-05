@@ -19,7 +19,12 @@ export type OrderPaymentStatus =
   | "CANCELLED"
   | "REFUNDED";
 
-export type BackendPaymentMethod = "COD" | "ONLINE";
+export type BackendPaymentMethod = "COD" | "ONLINE" | "SSLCOMMERZ";
+
+export interface CreateOrderPayload {
+  addressId: string;
+  paymentMethod: "COD" | "ONLINE";
+}
 
 export interface ApiOrderItem {
   id: string;
@@ -156,6 +161,38 @@ export const orderApi = baseApi.injectEndpoints({
       providesTags: ["Order"],
     }),
 
+    getMyOrders: builder.query<
+      OrdersListResponse,
+      { page?: number; limit?: number; status?: OrderStatus } | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        if (args?.page) params.set("page", String(args.page));
+        if (args?.limit) params.set("limit", String(args.limit));
+        if (args?.status) params.set("status", args.status);
+        const qs = params.toString();
+        return qs ? `/orders/my-orders?${qs}` : "/orders/my-orders";
+      },
+      transformResponse: (
+        res: ApiResponse<{ meta: PaginationMeta; data: RawOrder[] }>,
+      ) => ({
+        meta: res?.data?.meta ?? { page: 1, limit: 10, total: 0, totalPage: 0 },
+        data: (res?.data?.data ?? []).map(normalizeOrder),
+      }),
+      providesTags: ["Order"],
+    }),
+
+    createOrder: builder.mutation<ApiOrder, CreateOrderPayload>({
+      query: (body) => ({
+        url: "/orders",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: ApiResponse<RawOrder>) =>
+        normalizeOrder(res.data),
+      invalidatesTags: ["Order", "Cart", "Product"],
+    }),
+
     getSingleOrder: builder.query<ApiOrder, string>({
       query: (orderId) => `/orders/${orderId}`,
       transformResponse: (res: ApiResponse<RawOrder>) =>
@@ -209,6 +246,8 @@ export const orderApi = baseApi.injectEndpoints({
 
 export const {
   useGetAllOrdersQuery,
+  useGetMyOrdersQuery,
+  useCreateOrderMutation,
   useGetSingleOrderQuery,
   useUpdateOrderStatusMutation,
   useUpdateOrderPaymentStatusMutation,

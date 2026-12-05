@@ -10,11 +10,14 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/components/shared/BrandLogo";
+import { useCart } from "@/hooks/useCart";
 import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
-import { useGetProductsQuery } from "@/store/features/catalog/productApi";
-import SideCart from "../ProductDetails/SideCart";
+import {
+  ApiProduct,
+  useGetProductsQuery,
+} from "@/store/features/catalog/productApi";
 
 const Divider = () => (
   <div className="mx-auto flex max-w-[1380px] items-center gap-4 px-4 py-8">
@@ -25,12 +28,31 @@ const Divider = () => (
 );
 
 const Product = () => {
+  const navigate = useNavigate();
   const { data: categories = [] } = useGetCategoriesQuery();
   const { data: products = [], isLoading } = useGetProductsQuery();
+  const { addToCart, isMutating } = useCart();
 
   const [query, setQuery] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+
+  const handleCartAction = async (product: ApiProduct, goCheckout: boolean) => {
+    setCartNotice(null);
+    const res = await addToCart({
+      product,
+      quantity: 1,
+      openDrawer: !goCheckout,
+    });
+    if (!res.ok) {
+      setCartNotice(res.message ?? "Could not add item to basket.");
+      return;
+    }
+    if (goCheckout) {
+      navigate("/checkout");
+    }
+  };
 
   const filteredCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -158,6 +180,11 @@ const Product = () => {
       </section>
 
       <section className="mx-auto mt-24 max-w-[1400px] px-4">
+        {cartNotice && (
+          <p className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-center text-sm font-medium text-destructive">
+            {cartNotice}
+          </p>
+        )}
         {isLoading ? (
           <div className="flex items-center justify-center gap-3 py-16 text-sm text-[#6b6f68]">
             <Loader2 className="size-5 animate-spin text-[#173f2d]" />
@@ -219,17 +246,22 @@ const Product = () => {
                     ৳{product.price.toLocaleString()}
                   </p>
                   <div className="mt-4 grid gap-2">
-                    <SideCart product={product}>
-                      <button className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white dark:bg-[#63d857] dark:text-[#06100b]">
-                        Add to Basket
-                      </button>
-                    </SideCart>
-                    <Link
-                      to="/shopping-cart"
-                      className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d] dark:border-[#63d857] dark:text-[#63d857]"
+                    <button
+                      type="button"
+                      disabled={soldOut || isMutating}
+                      onClick={() => void handleCartAction(product, false)}
+                      className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#63d857] dark:text-[#06100b]"
+                    >
+                      {soldOut ? "Out of Stock" : "Add to Basket"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={soldOut || isMutating}
+                      onClick={() => void handleCartAction(product, true)}
+                      className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#63d857] dark:text-[#63d857]"
                     >
                       Buy Now
-                    </Link>
+                    </button>
                   </div>
                 </article>
               );

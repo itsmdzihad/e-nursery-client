@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { useCart } from "@/hooks/useCart";
 import { useEffect, useRef, useState } from "react";
 import { baseApi } from "@/store/api/baseApi";
 import { useGetMyProfileQuery } from "@/store/features/auth/authApi";
@@ -56,6 +57,7 @@ const Navbar: React.FC = () => {
   const dispatch = useAppDispatch();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const currentUser = useAppSelector(selectCurrentUser);
+  const { totalItems, subtotal } = useCart();
   const { data: profileRes } = useGetMyProfileQuery(undefined, {
     skip: !isAuthenticated,
   });
@@ -161,11 +163,13 @@ const Navbar: React.FC = () => {
           >
             <span className="relative">
               <ShoppingBag size={25} strokeWidth={1.8} />
-              <span className="absolute -right-2 -top-2 grid size-4 place-items-center rounded-full bg-[#173f2d] text-[10px] font-bold text-white">
-                0
+              <span className="absolute -right-2 -top-2 grid min-w-4 h-4 place-items-center rounded-full bg-[#173f2d] px-1 text-[10px] font-bold text-white">
+                {totalItems}
               </span>
             </span>
-            <span className="font-semibold">৳0.00</span>
+            <span className="font-semibold">
+              ৳{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
           </Link>
           <form className="flex h-11 w-[250px] bg-[#f0f1ea]">
             <input
@@ -266,8 +270,13 @@ const Navbar: React.FC = () => {
               )}
             </Link>
           )}
-          <Link to="/shopping-cart" aria-label="Cart">
+          <Link to="/shopping-cart" aria-label="Cart" className="relative">
             <ShoppingBag size={24} />
+            {totalItems > 0 && (
+              <span className="absolute -right-2 -top-2 grid h-4 min-w-4 place-items-center rounded-full bg-[#173f2d] px-1 text-[10px] font-bold text-white">
+                {totalItems}
+              </span>
+            )}
           </Link>
           <button
             className="grid size-10 place-items-center rounded border border-[#173f2d]"

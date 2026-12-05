@@ -9,18 +9,21 @@ import {
   Truck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useCart } from "@/hooks/useCart";
 import { useGetProductByIdQuery } from "@/store/features/catalog/productApi";
-import SideCart from "./SideCart";
 
 const ProductDetails = () => {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const { data: product, isLoading, isError } = useGetProductByIdQuery(id, {
     skip: !id,
   });
+  const { addToCart, isMutating } = useCart();
 
   const [selectedSizeId, setSelectedSizeId] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (product?.sizes?.length) {
@@ -69,6 +72,24 @@ const ProductDetails = () => {
   const availableStock = activeSize
     ? activeSize.quantity
     : (product.quantity ?? 0);
+
+  const handleBasketAction = async (goCheckout: boolean) => {
+    if (!product) return;
+    setCartNotice(null);
+    const res = await addToCart({
+      product,
+      size: activeSize,
+      quantity,
+      openDrawer: !goCheckout,
+    });
+    if (!res.ok) {
+      setCartNotice(res.message ?? "Could not add item to basket.");
+      return;
+    }
+    if (goCheckout) {
+      navigate("/checkout");
+    }
+  };
 
   return (
     <main className="bg-white text-[#13231c]">
@@ -143,7 +164,13 @@ const ProductDetails = () => {
                       <button
                         key={size.id}
                         type="button"
-                        onClick={() => setSelectedSizeId(size.id)}
+                        onClick={() => {
+                          setSelectedSizeId(size.id);
+                          setQuantity((q) =>
+                            size.quantity > 0 ? Math.min(q, size.quantity) : 1,
+                          );
+                          setCartNotice(null);
+                        }}
                         className={
                           selected
                             ? "min-w-[104px] rounded-md border border-[#173f2d] bg-[#173f2d] px-5 py-3 font-semibold text-white"
@@ -165,8 +192,13 @@ const ProductDetails = () => {
               <div className="mt-3 inline-flex items-center gap-6 rounded-md border border-[#173f2d] px-3 py-2 text-[#173f2d]">
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  className="grid size-10 place-items-center rounded border border-[#173f2d]"
+                  onClick={() =>
+                    setQuantity((q) =>
+                      availableStock > 0 ? Math.min(availableStock, q + 1) : q + 1,
+                    )
+                  }
+                  disabled={availableStock <= 0 || quantity >= availableStock}
+                  className="grid size-10 place-items-center rounded border border-[#173f2d] disabled:opacity-40"
                 >
                   <Plus size={18} />
                 </button>
@@ -185,18 +217,30 @@ const ProductDetails = () => {
               {product.description}
             </p>
 
+            {cartNotice && (
+              <p className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive">
+                {cartNotice}
+              </p>
+            )}
+
             <div className="mt-8 grid gap-3 sm:grid-cols-2">
-              <SideCart product={product}>
-                <button className="h-12 bg-[#173f2d] px-6 font-bold text-white">
-                  Add to Basket
-                </button>
-              </SideCart>
-              <Link
-                to="/shopping-cart"
-                className="flex h-12 items-center justify-center border border-[#173f2d] px-6 font-bold text-[#173f2d]"
+              <button
+                type="button"
+                disabled={availableStock <= 0 || isMutating}
+                onClick={() => void handleBasketAction(false)}
+                className="flex h-12 items-center justify-center gap-2 bg-[#173f2d] px-6 font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isMutating && <Loader2 className="size-4 animate-spin" />}
+                {availableStock <= 0 ? "Out of Stock" : "Add to Basket"}
+              </button>
+              <button
+                type="button"
+                disabled={availableStock <= 0 || isMutating}
+                onClick={() => void handleBasketAction(true)}
+                className="flex h-12 items-center justify-center border border-[#173f2d] px-6 font-bold text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Buy Now
-              </Link>
+              </button>
             </div>
 
             <div className="mt-8 grid gap-3 sm:grid-cols-2">

@@ -6,6 +6,13 @@ import type {
   OrderStatus,
 } from "@/store/features/order/orderApi";
 
+export interface ProcessPaymentResult {
+  url: string;
+  paymentId: string;
+  attemptId: string;
+  transactionId: string;
+}
+
 export interface ApiPaymentAttempt {
   id: string;
   gatewayTransactionId: string;
@@ -140,7 +147,50 @@ export const paymentApi = baseApi.injectEndpoints({
         { type: "Payment", id: paymentId },
       ],
     }),
+
+    getMyPayments: builder.query<ApiPayment[], void>({
+      query: () => "/payments/my-payments",
+      transformResponse: (res: ApiResponse<RawPayment[]>) =>
+        Array.isArray(res?.data) ? res.data.map(normalizePayment) : [],
+      providesTags: ["Payment"],
+    }),
+
+    getPaymentByOrderId: builder.query<ApiPayment, string>({
+      query: (orderId) => `/payments/order/${orderId}`,
+      transformResponse: (res: ApiResponse<RawPayment>) =>
+        normalizePayment(res.data),
+      providesTags: (_result, _err, orderId) => [
+        { type: "Payment", id: `order-${orderId}` },
+        "Payment",
+      ],
+    }),
+
+    createPayment: builder.mutation<ApiPayment, string>({
+      query: (orderId) => ({
+        url: `/payments/order/${orderId}`,
+        method: "POST",
+      }),
+      transformResponse: (res: ApiResponse<RawPayment>) =>
+        normalizePayment(res.data),
+      invalidatesTags: ["Payment", "Order"],
+    }),
+
+    processPayment: builder.mutation<ProcessPaymentResult, string>({
+      query: (paymentId) => ({
+        url: `/payments/${paymentId}/process`,
+        method: "POST",
+      }),
+      transformResponse: (res: ApiResponse<ProcessPaymentResult>) => res.data,
+      invalidatesTags: ["Payment", "Order"],
+    }),
   }),
 });
 
-export const { useGetAllPaymentsQuery, useGetPaymentByIdQuery } = paymentApi;
+export const {
+  useGetAllPaymentsQuery,
+  useGetPaymentByIdQuery,
+  useGetMyPaymentsQuery,
+  useGetPaymentByOrderIdQuery,
+  useCreatePaymentMutation,
+  useProcessPaymentMutation,
+} = paymentApi;

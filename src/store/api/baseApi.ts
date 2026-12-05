@@ -24,6 +24,8 @@ export const baseApi = createApi({
     "Category",
     "CategoryTree",
     "Product",
+    "Cart",
+    "Address",
     "Order",
     "Payment",
     "User",

@@ -35,19 +35,16 @@ const customerNavItems = [
     label: "My Orders",
     to: "/dashboard/customer/orders",
     icon: ShoppingBag,
-    badge: "Demo",
   },
   {
     label: "Addresses",
     to: "/dashboard/customer/addresses",
     icon: MapPin,
-    badge: "Demo",
   },
   {
     label: "Payments",
     to: "/dashboard/customer/payments",
     icon: CreditCard,
-    badge: "Demo",
   },
 ];
 
@@ -131,14 +128,6 @@ const CustomerSidebarBody: React.FC<{
                         />
                         <span>{item.label}</span>
                       </span>
-                      {item.badge && (
-                        <Badge
-                          variant={isActive ? "secondary" : "outline"}
-                          className="px-2 py-0 text-[10px]"
-                        >
-                          {item.badge}
-                        </Badge>
-                      )}
                     </>
                   )}
                 </NavLink>

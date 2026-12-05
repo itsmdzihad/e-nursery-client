@@ -1,13 +1,12 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import {
   CreditCard,
+  Loader2,
   MapPin,
-  Package,
   ShoppingBag,
   Sprout,
-  UserRound,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,13 +16,31 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useGetMyAddressesQuery } from "@/store/features/address/addressApi";
 import { selectCurrentUser } from "@/store/features/auth/authSlice";
+import { useGetMyOrdersQuery } from "@/store/features/order/orderApi";
+import { useGetMyPaymentsQuery } from "@/store/features/payment/paymentApi";
 import { useAppSelector } from "@/store/hooks";
 
 const CustomerDashboardPage: React.FC = () => {
   const user = useAppSelector(selectCurrentUser);
   const displayName =
     user?.name?.trim() || user?.email?.split("@")[0] || "Customer";
+
+  const { data: ordersRes, isLoading: loadingOrders } = useGetMyOrdersQuery({
+    page: 1,
+    limit: 5,
+  });
+  const { data: addresses = [], isLoading: loadingAddresses } =
+    useGetMyAddressesQuery();
+  const { data: payments = [], isLoading: loadingPayments } =
+    useGetMyPaymentsQuery();
+
+  const recentOrders = ordersRes?.data ?? [];
+  const totalOrders = ordersRes?.meta?.total ?? recentOrders.length;
+  const totalPaid = payments
+    .filter((p) => p.status === "PAID")
+    .reduce((sum, p) => sum + p.amount, 0);
 
   return (
     <div className="space-y-6">
@@ -35,14 +52,14 @@ const CustomerDashboardPage: React.FC = () => {
             </h1>
             <Badge variant="success">
               <Sprout className="h-3 w-3" />
-              Customer Demo
+              Customer
             </Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Signed in as{" "}
             <span className="font-medium text-foreground">{user?.email}</span>.
-            This demo customer panel is active while customer order, address,
-            and payment APIs are connected next.
+            Track your live orders, manage shipping addresses, and complete
+            payments.
           </p>
         </div>
 
@@ -55,30 +72,51 @@ const CustomerDashboardPage: React.FC = () => {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>My Orders</CardDescription>
-            <CardTitle className="text-3xl">0</CardTitle>
+            <CardTitle className="text-3xl">
+              {loadingOrders ? (
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              ) : (
+                totalOrders
+              )}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Ready to connect with GET /orders/my-orders
+            Total orders placed on your account
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Saved Addresses</CardDescription>
-            <CardTitle className="text-3xl">0</CardTitle>
+            <CardTitle className="text-3xl">
+              {loadingAddresses ? (
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              ) : (
+                addresses.length
+              )}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Ready to connect with GET /addresses/me
+            Ready for quick checkout delivery
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Payments</CardDescription>
-            <CardTitle className="text-3xl text-primary">৳0</CardTitle>
+            <CardDescription>Paid Amount</CardDescription>
+            <CardTitle className="text-3xl text-primary">
+              {loadingPayments ? (
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              ) : (
+                `৳${totalPaid.toLocaleString()}`
+              )}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Ready to connect with /payments/my-payments
+            {payments.length} payment record(s)
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Account Status</CardDescription>
@@ -92,46 +130,106 @@ const CustomerDashboardPage: React.FC = () => {
         </Card>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-lg">Recent Orders</CardTitle>
+            <CardDescription>
+              Latest orders with live fulfillment and payment status
+            </CardDescription>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/dashboard/customer/orders">View All</Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {loadingOrders ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              Loading your orders...
+            </div>
+          ) : recentOrders.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+              You haven&apos;t placed any orders yet.{" "}
+              <Link
+                to="/products"
+                className="font-semibold text-primary hover:underline"
+              >
+                Explore the nursery catalog
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {recentOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-sm"
+                >
+                  <div>
+                    <p className="font-mono text-xs font-semibold text-muted-foreground">
+                      #{order.id.slice(0, 8).toUpperCase()}
+                    </p>
+                    <p className="font-semibold">
+                      {order.items
+                        .map((i) => `${i.productName} (${i.sizeName}) ×${i.quantity}`)
+                        .join(", ")}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-primary">
+                      ৳{order.total.toLocaleString()}
+                    </span>
+                    <Badge
+                      variant={
+                        order.paymentStatus === "PAID" ? "success" : "outline"
+                      }
+                    >
+                      {order.paymentStatus}
+                    </Badge>
+                    <Badge variant="secondary">{order.status}</Badge>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 md:grid-cols-3">
         {[
           {
-            title: "Track Orders",
+            title: "My Orders",
+            to: "/dashboard/customer/orders",
             icon: ShoppingBag,
-            note: "Live delivery updates & order cancellation",
+            note: "Track dispatches, cancel orders, or finish online payments",
           },
           {
             title: "Saved Addresses",
+            to: "/dashboard/customer/addresses",
             icon: MapPin,
-            note: "Manage Dhaka & nationwide delivery spots",
+            note: "Add, edit, or set a default delivery location",
           },
           {
             title: "Payment History",
+            to: "/dashboard/customer/payments",
             icon: CreditCard,
-            note: "SSLCommerz & bKash transaction receipts",
-          },
-          {
-            title: "Profile & Security",
-            icon: UserRound,
-            note: "Update profile photo and password OTP",
+            note: "Review SSLCommerz & COD records and retry unpaid orders",
           },
         ].map((item) => {
           const Icon = item.icon;
           return (
-            <Card key={item.title}>
-              <CardHeader>
-                <div className="flex items-center justify-between">
+            <Link key={item.to} to={item.to} className="group block">
+              <Card className="h-full transition-colors group-hover:border-primary/50">
+                <CardHeader>
                   <div className="grid h-9 w-9 place-items-center rounded-lg bg-primary/10 text-primary">
                     <Icon className="h-4 w-4" />
                   </div>
-                  <Badge variant="outline">
-                    <Package className="mr-1 h-3 w-3" />
-                    Demo
-                  </Badge>
-                </div>
-                <CardTitle className="pt-2 text-base">{item.title}</CardTitle>
-                <CardDescription>{item.note}</CardDescription>
-              </CardHeader>
-            </Card>
+                  <CardTitle className="pt-2 text-base">{item.title}</CardTitle>
+                  <CardDescription>{item.note}</CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
           );
         })}
       </div>

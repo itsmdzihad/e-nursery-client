@@ -9,6 +9,7 @@ import ForgotPassword from "@/pages/Auth/ForgotPassword";
 import Login from "@/pages/Auth/Login";
 import Register from "@/pages/Auth/Register";
 import Cart from "@/pages/Cart/Cart";
+import CheckoutPage from "@/pages/Checkout/CheckoutPage";
 import AdminOverviewPage from "@/pages/Dashboard/Admin/AdminOverviewPage";
 import AdminCategoriesPage from "@/pages/Dashboard/Admin/Categories/AdminCategoriesPage";
 import AdminOrdersPage from "@/pages/Dashboard/Admin/Orders/AdminOrdersPage";
@@ -16,9 +17,13 @@ import AdminPaymentsPage from "@/pages/Dashboard/Admin/Payments/AdminPaymentsPag
 import AdminProductsPage from "@/pages/Dashboard/Admin/Products/AdminProductsPage";
 import AdminProfilePage from "@/pages/Dashboard/Admin/Profile/AdminProfilePage";
 import AdminUsersPage from "@/pages/Dashboard/Admin/Users/AdminUsersPage";
+import CustomerAddressesPage from "@/pages/Dashboard/Customer/CustomerAddressesPage";
 import CustomerDashboardPage from "@/pages/Dashboard/Customer/CustomerDashboardPage";
+import CustomerOrdersPage from "@/pages/Dashboard/Customer/CustomerOrdersPage";
+import CustomerPaymentsPage from "@/pages/Dashboard/Customer/CustomerPaymentsPage";
 import Home from "@/pages/Home/Home";
 import InfoPage from "@/pages/Info/InfoPage";
+import PaymentStatusPage from "@/pages/Payment/PaymentStatusPage";
 import Product from "@/pages/Product/Product";
 import ProductDetails from "@/pages/ProductDetails/ProductDetails";
 import TreeFinder from "@/pages/TreeFinder/TreeFinder";
@@ -49,6 +54,22 @@ const routes = createBrowserRouter([
       {
         path: "shopping-cart",
         element: <Cart />,
+      },
+      {
+        path: "checkout",
+        element: <CheckoutPage />,
+      },
+      {
+        path: "payment/success",
+        element: <PaymentStatusPage outcome="success" />,
+      },
+      {
+        path: "payment/fail",
+        element: <PaymentStatusPage outcome="fail" />,
+      },
+      {
+        path: "payment/cancel",
+        element: <PaymentStatusPage outcome="cancel" />,
       },
       {
         path: "about",
@@ -161,15 +182,15 @@ const routes = createBrowserRouter([
           },
           {
             path: "orders",
-            element: <CustomerDashboardPage />,
+            element: <CustomerOrdersPage />,
           },
           {
             path: "addresses",
-            element: <CustomerDashboardPage />,
+            element: <CustomerAddressesPage />,
           },
           {
             path: "payments",
-            element: <CustomerDashboardPage />,
+            element: <CustomerPaymentsPage />,
           },
         ],
       },
