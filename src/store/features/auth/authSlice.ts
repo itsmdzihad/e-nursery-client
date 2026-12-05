@@ -125,6 +125,6 @@ export const selectPendingVerificationEmail = (state: RootState) =>
   state.auth.pendingVerificationEmail;
 
 export const getDashboardPathByRole = (role?: AuthRole | null) =>
-  role === "ADMIN" ? "/dashboard/admin/categories" : "/dashboard/customer";
+  role === "ADMIN" ? "/dashboard/admin" : "/dashboard/customer";
 
 export default authSlice.reducer;
