@@ -1,9 +1,11 @@
 import { baseApi } from "@/store/api/baseApi";
 import {
+  AuthCredentialsPayload,
   AuthUser,
   logout,
   setCredentials,
   setPendingVerificationEmail,
+  setVerificationToken,
 } from "./authSlice";
 
 export type OtpPurpose =
@@ -97,7 +99,10 @@ export const authApi = baseApi.injectEndpoints({
       },
     }),
 
-    verifyOtp: builder.mutation<ApiResponse<unknown>, VerifyOtpPayload>({
+    verifyOtp: builder.mutation<
+      ApiResponse<{ verificationToken?: string } | unknown>,
+      VerifyOtpPayload
+    >({
       query: (body) => ({
         url: "/auth/verify-otp",
         method: "POST",
@@ -105,9 +110,19 @@ export const authApi = baseApi.injectEndpoints({
       }),
       async onQueryStarted(arg, { dispatch, queryFulfilled }) {
         try {
-          await queryFulfilled;
+          const { data } = await queryFulfilled;
           if (arg.purpose === "SIGN_UP") {
             dispatch(setPendingVerificationEmail(null));
+          } else if (
+            arg.purpose === "RESET_PASSWORD" ||
+            arg.purpose === "FORGOT_PASSWORD"
+          ) {
+            const payload = data?.data as
+              | { verificationToken?: string }
+              | undefined;
+            if (payload?.verificationToken) {
+              dispatch(setVerificationToken(payload.verificationToken));
+            }
           }
         } catch {
           // Handled by caller UI
@@ -123,7 +138,10 @@ export const authApi = baseApi.injectEndpoints({
       }),
     }),
 
-    loginUser: builder.mutation<ApiResponse<AuthUser>, LoginPayload>({
+    loginUser: builder.mutation<
+      ApiResponse<AuthCredentialsPayload>,
+      LoginPayload
+    >({
       query: (body) => ({
         url: "/auth/login",
         method: "POST",
@@ -162,6 +180,14 @@ export const authApi = baseApi.injectEndpoints({
         method: "PATCH",
         body,
       }),
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          dispatch(setVerificationToken(null));
+        } catch {
+          // Handled by caller UI
+        }
+      },
     }),
 
     sendResetPasswordOtp: builder.mutation<ApiResponse<unknown>, void>({
@@ -178,6 +204,14 @@ export const authApi = baseApi.injectEndpoints({
           method: "PATCH",
           body,
         }),
+        async onQueryStarted(_, { dispatch, queryFulfilled }) {
+          try {
+            await queryFulfilled;
+            dispatch(setVerificationToken(null));
+          } catch {
+            // Handled by caller UI
+          }
+        },
       },
     ),
 
