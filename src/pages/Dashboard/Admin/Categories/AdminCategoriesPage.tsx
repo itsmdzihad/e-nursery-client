@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { RefreshButton } from "@/components/dashboard/RefreshButton";
+import { PaginationBar } from "@/components/shared/PaginationBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -55,6 +57,7 @@ import {
   ApiCategory,
   useDeleteCategoryMutation,
   useGetCategoriesQuery,
+  useGetPaginatedCategoriesQuery,
   useGetRootCategoriesQuery,
 } from "@/store/features/catalog/categoryApi";
 import { useGetProductsQuery } from "@/store/features/catalog/productApi";
@@ -87,8 +90,36 @@ const AdminCategoriesPage: React.FC = () => {
 
   const [search, setSearch] = useState("");
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
+  const [page, setPage] = useState(1);
   const [activeTab, setActiveTab] = useState("tree");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const backendScope =
+    scopeFilter === "roots"
+      ? "root"
+      : scopeFilter === "subcategories"
+        ? "sub"
+        : "all";
+
+  const {
+    data: paginatedCategoriesRes,
+    isLoading: isLoadingTable,
+    isFetching: isFetchingTable,
+    refetch: refetchPaginatedCategories,
+  } = useGetPaginatedCategoriesQuery({
+    page,
+    limit: 10,
+    search: search.trim() || undefined,
+    scope: backendScope,
+  });
+
+  const paginatedCategories = paginatedCategoriesRes?.data ?? [];
+  const tableMeta = paginatedCategoriesRes?.meta ?? {
+    page: 1,
+    limit: 10,
+    total: 0,
+    totalPage: 1,
+  };
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<ApiCategory | null>(
@@ -147,20 +178,6 @@ const AdminCategoriesPage: React.FC = () => {
       .filter((c) => !c.parentId || !categoryById[c.parentId])
       .map((root) => build(root, 0, new Set()));
   }, [categories, categoryById, productCountMap]);
-
-  const filteredCategories = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return categories.filter((cat) => {
-      if (scopeFilter === "roots" && cat.parentId) return false;
-      if (scopeFilter === "subcategories" && !cat.parentId) return false;
-      if (!query) return true;
-      return (
-        cat.name.toLowerCase().includes(query) ||
-        cat.slug.toLowerCase().includes(query) ||
-        (cat.description ?? "").toLowerCase().includes(query)
-      );
-    });
-  }, [categories, search, scopeFilter]);
 
   const totalSubcategories = categories.filter((c) => Boolean(c.parentId)).length;
 
@@ -366,8 +383,10 @@ const AdminCategoriesPage: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <RefreshButton
-            onRefresh={refetch}
-            isFetching={isFetching}
+            onRefresh={() =>
+              void Promise.all([refetch(), refetchPaginatedCategories()])
+            }
+            isFetching={isFetching || isFetchingTable}
             title="Refresh categories"
           />
           <Button onClick={() => openCreateModal(null)} className="gap-2">
@@ -443,7 +462,10 @@ const AdminCategoriesPage: React.FC = () => {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setPage(1);
+                    setSearch(e.target.value);
+                  }}
                   placeholder="Search categories or slugs..."
                   className="h-10 pl-9 text-sm placeholder:text-muted-foreground"
                 />
@@ -451,7 +473,10 @@ const AdminCategoriesPage: React.FC = () => {
 
               <Select
                 value={scopeFilter}
-                onValueChange={(val) => setScopeFilter(val as ScopeFilter)}
+                onValueChange={(val) => {
+                  setPage(1);
+                  setScopeFilter(val as ScopeFilter);
+                }}
               >
                 <SelectTrigger className="w-full sm:w-48">
                   <SelectValue placeholder="Filter scope" />
@@ -491,9 +516,26 @@ const AdminCategoriesPage: React.FC = () => {
 
         <CardContent>
           {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              Loading categories from backend...
+            <div className="space-y-3">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <div
+                  key={`cat-skel-${idx}`}
+                  className="flex items-center justify-between rounded-xl border border-border p-3.5"
+                >
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-7 w-7 rounded-md" />
+                    <Skeleton className="h-10 w-10 rounded-lg" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-3 w-48" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-7 w-20 rounded-md" />
+                    <Skeleton className="h-8 w-24 rounded-md" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -504,7 +546,7 @@ const AdminCategoriesPage: React.FC = () => {
                 </TabsTrigger>
                 <TabsTrigger value="table">
                   <TableIcon className="h-4 w-4" />
-                  Table View ({filteredCategories.length})
+                  Table View ({tableMeta.total})
                 </TabsTrigger>
                 <TabsTrigger value="roots">
                   <Layers className="h-4 w-4" />
@@ -523,133 +565,168 @@ const AdminCategoriesPage: React.FC = () => {
                 )}
               </TabsContent>
 
-              <TabsContent value="table">
-                <div className="rounded-xl border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Category</TableHead>
-                        <TableHead>Parent</TableHead>
-                        <TableHead>Children</TableHead>
-                        <TableHead>Products</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredCategories.length === 0 ? (
+              <TabsContent value="table" className="space-y-4">
+                {isLoadingTable || isFetchingTable ? (
+                  <div className="space-y-3 rounded-xl border border-border p-4">
+                    {Array.from({ length: 5 }).map((_, idx) => (
+                      <div
+                        key={`cat-table-skel-${idx}`}
+                        className="grid grid-cols-5 items-center gap-3 py-2"
+                      >
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-10 w-10 rounded-lg" />
+                          <div className="space-y-1.5">
+                            <Skeleton className="h-4 w-28" />
+                            <Skeleton className="h-3 w-20" />
+                          </div>
+                        </div>
+                        <Skeleton className="h-5 w-16" />
+                        <Skeleton className="h-4 w-8" />
+                        <Skeleton className="h-4 w-8" />
+                        <Skeleton className="ml-auto h-8 w-24" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-border">
+                    <Table>
+                      <TableHeader>
                         <TableRow>
-                          <TableCell
-                            colSpan={5}
-                            className="py-10 text-center text-muted-foreground"
-                          >
-                            No matching categories found.
-                          </TableCell>
+                          <TableHead>Category</TableHead>
+                          <TableHead>Parent</TableHead>
+                          <TableHead>Children</TableHead>
+                          <TableHead>Products</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
                         </TableRow>
-                      ) : (
-                        filteredCategories.map((cat) => {
-                          const parent = cat.parentId
-                            ? categoryById[cat.parentId]
-                            : cat.parent;
-                          const childrenCount =
-                            cat.children?.length ??
-                            categories.filter((c) => c.parentId === cat.id)
-                              .length;
-                          const directProducts = productCountMap[cat.id] ?? 0;
+                      </TableHeader>
+                      <TableBody>
+                        {paginatedCategories.length === 0 ? (
+                          <TableRow>
+                            <TableCell
+                              colSpan={5}
+                              className="py-10 text-center text-muted-foreground"
+                            >
+                              No matching categories found.
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          paginatedCategories.map((cat) => {
+                            const parent = cat.parentId
+                              ? (categoryById[cat.parentId] ?? cat.parent)
+                              : cat.parent;
+                            const childrenCount =
+                              cat._count?.children ??
+                              cat.children?.length ??
+                              categories.filter((c) => c.parentId === cat.id)
+                                .length;
+                            const directProducts =
+                              cat._count?.products ??
+                              productCountMap[cat.id] ??
+                              0;
 
-                          return (
-                            <TableRow key={cat.id}>
-                              <TableCell>
-                                <div className="flex items-center gap-3">
-                                  {cat.image ? (
-                                    <img
-                                      src={cat.image}
-                                      alt={cat.name}
-                                      className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
-                                    />
-                                  ) : (
-                                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
-                                      <FolderTree className="h-4 w-4" />
+                            return (
+                              <TableRow key={cat.id}>
+                                <TableCell>
+                                  <div className="flex items-center gap-3">
+                                    {cat.image ? (
+                                      <img
+                                        src={cat.image}
+                                        alt={cat.name}
+                                        className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
+                                      />
+                                    ) : (
+                                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
+                                        <FolderTree className="h-4 w-4" />
+                                      </div>
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-foreground">
+                                        {cat.name}
+                                      </p>
+                                      <p className="font-mono text-xs text-muted-foreground">
+                                        /{cat.slug}
+                                      </p>
                                     </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <p className="font-semibold text-foreground">
-                                      {cat.name}
-                                    </p>
-                                    <p className="font-mono text-xs text-muted-foreground">
-                                      /{cat.slug}
-                                    </p>
                                   </div>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                {parent ? (
-                                  <span className="text-xs font-medium text-foreground">
-                                    {parent.name}
-                                  </span>
-                                ) : (
-                                  <Badge variant="secondary">Root</Badge>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-sm">
-                                {childrenCount}
-                              </TableCell>
-                              <TableCell className="text-sm">
-                                {directProducts}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex justify-end gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setInspectTarget(cat)}
-                                    title="Inspect"
-                                    className="h-8 w-8"
-                                  >
-                                    <Eye className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setMoveTarget(cat)}
-                                    title="Move"
-                                    className="h-8 w-8"
-                                  >
-                                    <ArrowRightLeft className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => openEditModal(cat)}
-                                    title="Edit"
-                                    className="h-8 w-8"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => {
-                                      setDeleteError(null);
-                                      setDeleteTarget(cat);
-                                    }}
-                                    title="Delete"
-                                    className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
+                                </TableCell>
+                                <TableCell>
+                                  {parent ? (
+                                    <span className="text-xs font-medium text-foreground">
+                                      {parent.name}
+                                    </span>
+                                  ) : (
+                                    <Badge variant="secondary">Root</Badge>
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-sm">
+                                  {childrenCount}
+                                </TableCell>
+                                <TableCell className="text-sm">
+                                  {directProducts}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex justify-end gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setInspectTarget(cat)}
+                                      title="Inspect"
+                                      className="h-8 w-8"
+                                    >
+                                      <Eye className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setMoveTarget(cat)}
+                                      title="Move"
+                                      className="h-8 w-8"
+                                    >
+                                      <ArrowRightLeft className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => openEditModal(cat)}
+                                      title="Edit"
+                                      className="h-8 w-8"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => {
+                                        setDeleteError(null);
+                                        setDeleteTarget(cat);
+                                      }}
+                                      title="Delete"
+                                      className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                <PaginationBar
+                  page={tableMeta.page}
+                  totalPages={tableMeta.totalPage}
+                  totalItems={tableMeta.total}
+                  isFetching={isFetchingTable}
+                  onPageChange={setPage}
+                />
               </TabsContent>
 
               <TabsContent value="roots">

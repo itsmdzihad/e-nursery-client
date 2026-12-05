@@ -27,6 +27,7 @@ import PaymentStatusPage from "@/pages/Payment/PaymentStatusPage";
 import Product from "@/pages/Product/Product";
 import ProductDetails from "@/pages/ProductDetails/ProductDetails";
 import TreeFinder from "@/pages/TreeFinder/TreeFinder";
+import WishlistPage from "@/pages/Wishlist/WishlistPage";
 
 import { createBrowserRouter } from "react-router-dom";
 
@@ -54,6 +55,10 @@ const routes = createBrowserRouter([
       {
         path: "shopping-cart",
         element: <Cart />,
+      },
+      {
+        path: "wishlist",
+        element: <WishlistPage />,
       },
       {
         path: "checkout",

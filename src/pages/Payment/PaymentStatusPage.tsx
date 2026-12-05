@@ -25,6 +25,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { extractApiErrorMessage } from "@/store/features/auth/authApi";
 import { selectIsAuthenticated } from "@/store/features/auth/authSlice";
 import { useGetSingleOrderQuery } from "@/store/features/order/orderApi";
@@ -274,9 +275,16 @@ const PaymentStatusPage: React.FC<PaymentStatusPageProps> = ({ outcome }) => {
             )}
 
             {loadingOrder && (
-              <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                Loading order &amp; payment receipt...
+              <div className="grid gap-4 lg:grid-cols-[1.4fr_0.9fr]">
+                <div className="space-y-2.5">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                </div>
+                <div className="space-y-3">
+                  <Skeleton className="h-28 w-full rounded-xl" />
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                </div>
               </div>
             )}
 

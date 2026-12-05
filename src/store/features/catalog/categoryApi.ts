@@ -1,5 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
 import type { ApiResponse } from "@/store/features/auth/authApi";
+import type { PaginationMeta } from "@/store/features/order/orderApi";
 
 export interface CategorySummaryRef {
   id: string;
@@ -40,11 +41,46 @@ export interface MoveCategoryArgs {
   parentId: string | null;
 }
 
+export interface PaginatedCategoriesResponse {
+  meta: PaginationMeta;
+  data: ApiCategory[];
+}
+
+export interface GetCategoriesPaginatedArgs {
+  page?: number;
+  limit?: number;
+  search?: string;
+  scope?: "all" | "root" | "sub";
+}
+
 export const categoryApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getCategories: builder.query<ApiCategory[], void>({
       query: () => "/categories",
       transformResponse: (res: ApiResponse<ApiCategory[]>) => res?.data ?? [],
+      providesTags: ["Category"],
+    }),
+
+    getPaginatedCategories: builder.query<
+      PaginatedCategoriesResponse,
+      GetCategoriesPaginatedArgs | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        params.set("page", String(args?.page ?? 1));
+        params.set("limit", String(args?.limit ?? 10));
+        if (args?.search?.trim()) params.set("search", args.search.trim());
+        if (args?.scope && args.scope !== "all") {
+          params.set("scope", args.scope);
+        }
+        return `/categories?${params.toString()}`;
+      },
+      transformResponse: (
+        res: ApiResponse<{ meta: PaginationMeta; data: ApiCategory[] }>,
+      ) => ({
+        meta: res?.data?.meta ?? { page: 1, limit: 10, total: 0, totalPage: 1 },
+        data: res?.data?.data ?? [],
+      }),
       providesTags: ["Category"],
     }),
 
@@ -147,6 +183,7 @@ export const categoryApi = baseApi.injectEndpoints({
 
 export const {
   useGetCategoriesQuery,
+  useGetPaginatedCategoriesQuery,
   useGetCategoryTreeQuery,
   useGetRootCategoriesQuery,
   useGetSingleCategoryQuery,

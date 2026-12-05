@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  Loader2,
   Minus,
   Package,
   Plus,
@@ -19,6 +18,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
 import CartPriceTag from "./Components/CartPriceTag";
 
@@ -80,9 +80,34 @@ const Cart = () => {
         )}
 
         {isLoading ? (
-          <div className="mt-10 flex items-center justify-center gap-3 rounded-xl border border-border p-16 text-sm text-muted-foreground">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            <span>Loading your basket...</span>
+          <div className="mt-8 grid gap-6 lg:grid-cols-[1.6fr_0.9fr]">
+            <div className="space-y-4">
+              {[1, 2, 3].map((idx) => (
+                <Card key={idx}>
+                  <CardContent className="flex items-center justify-between gap-4 p-4">
+                    <div className="flex items-center gap-4">
+                      <Skeleton className="size-24 rounded-lg" />
+                      <div className="space-y-2">
+                        <Skeleton className="h-5 w-48" />
+                        <Skeleton className="h-4 w-32" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-9 w-28" />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+            <Card className="h-fit">
+              <CardHeader>
+                <Skeleton className="h-6 w-36" />
+                <Skeleton className="h-4 w-48" />
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-11 w-full" />
+              </CardContent>
+            </Card>
           </div>
         ) : items.length === 0 ? (
           <div className="mt-10 flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d9ddd5] bg-[#f7f8f3] p-12 text-center dark:border-[#315341] dark:bg-[#14241d]">

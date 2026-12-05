@@ -4,6 +4,7 @@ import type {
   BackendPaymentMethod,
   OrderPaymentStatus,
   OrderStatus,
+  PaginationMeta,
 } from "@/store/features/order/orderApi";
 
 export interface ProcessPaymentResult {
@@ -58,6 +59,17 @@ export interface ApiPayment {
   order?: ApiPaymentOrderRef | null;
   paymentAttempts: ApiPaymentAttempt[];
   refunds: ApiPaymentRefund[];
+}
+
+export interface PaginatedMyPaymentsResponse {
+  meta: PaginationMeta;
+  data: ApiPayment[];
+}
+
+export interface GetMyPaymentsPaginatedArgs {
+  page?: number;
+  limit?: number;
+  status?: OrderPaymentStatus;
 }
 
 export interface PaymentPaginationMeta {
@@ -155,6 +167,28 @@ export const paymentApi = baseApi.injectEndpoints({
       providesTags: ["Payment"],
     }),
 
+    getPaginatedMyPayments: builder.query<
+      PaginatedMyPaymentsResponse,
+      GetMyPaymentsPaginatedArgs | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        params.set("page", String(args?.page ?? 1));
+        params.set("limit", String(args?.limit ?? 8));
+        if (args?.status) params.set("status", args.status);
+        return `/payments/my-payments?${params.toString()}`;
+      },
+      transformResponse: (
+        res: ApiResponse<{ meta: PaginationMeta; data: RawPayment[] }>,
+      ) => ({
+        meta: res?.data?.meta ?? { page: 1, limit: 8, total: 0, totalPage: 1 },
+        data: Array.isArray(res?.data?.data)
+          ? res.data.data.map(normalizePayment)
+          : [],
+      }),
+      providesTags: ["Payment"],
+    }),
+
     getPaymentByOrderId: builder.query<ApiPayment, string>({
       query: (orderId) => `/payments/order/${orderId}`,
       transformResponse: (res: ApiResponse<RawPayment>) =>
@@ -190,6 +224,7 @@ export const {
   useGetAllPaymentsQuery,
   useGetPaymentByIdQuery,
   useGetMyPaymentsQuery,
+  useGetPaginatedMyPaymentsQuery,
   useGetPaymentByOrderIdQuery,
   useCreatePaymentMutation,
   useProcessPaymentMutation,

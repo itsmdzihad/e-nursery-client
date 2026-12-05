@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Loader2, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { AddressFormDialog } from "@/components/address/AddressFormDialog";
 import { RefreshButton } from "@/components/dashboard/RefreshButton";
+import { PaginationBar } from "@/components/shared/PaginationBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,21 +12,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ApiAddress,
   useDeleteAddressMutation,
-  useGetMyAddressesQuery,
+  useGetPaginatedMyAddressesQuery,
   useSetDefaultAddressMutation,
 } from "@/store/features/address/addressApi";
 import { extractApiErrorMessage } from "@/store/features/auth/authApi";
 
 const CustomerAddressesPage: React.FC = () => {
+  const [page, setPage] = useState(1);
   const {
-    data: addresses = [],
+    data: addressesRes,
     isLoading,
     isFetching,
     refetch,
-  } = useGetMyAddressesQuery();
+  } = useGetPaginatedMyAddressesQuery({ page, limit: 6 });
+
+  const addresses = addressesRes?.data ?? [];
+  const meta = addressesRes?.meta ?? { page: 1, limit: 6, total: 0, totalPage: 1 };
+
   const [setDefaultAddress, { isLoading: isSettingDefault }] =
     useSetDefaultAddressMutation();
   const [deleteAddress, { isLoading: isDeleting }] =
@@ -50,6 +57,9 @@ const CustomerAddressesPage: React.FC = () => {
     setActionError(null);
     try {
       await deleteAddress(addressId).unwrap();
+      if (addresses.length === 1 && page > 1) {
+        setPage((p) => p - 1);
+      }
     } catch (err) {
       setActionError(extractApiErrorMessage(err, "Unable to delete address."));
     }
@@ -94,10 +104,24 @@ const CustomerAddressesPage: React.FC = () => {
         </div>
       )}
 
-      {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-border p-12 text-sm text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin text-primary" />
-          Loading saved addresses...
+      {isLoading || isFetching ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2, 3, 4].map((idx) => (
+            <Card key={idx}>
+              <CardHeader className="space-y-2 pb-2">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                  <Skeleton className="h-6 w-20" />
+                </div>
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-3 w-28" />
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-2/3" />
+              </CardContent>
+            </Card>
+          ))}
         </div>
       ) : addresses.length === 0 ? (
         <Card>
@@ -122,79 +146,89 @@ const CustomerAddressesPage: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {addresses.map((addr) => (
-            <Card
-              key={addr.id}
-              className={addr.isDefault ? "border-primary/60" : undefined}
-            >
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{addr.label}</Badge>
-                    {addr.isDefault && <Badge variant="success">Default</Badge>}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {!addr.isDefault && (
+        <>
+          <div className="grid gap-4 md:grid-cols-2">
+            {addresses.map((addr) => (
+              <Card
+                key={addr.id}
+                className={addr.isDefault ? "border-primary/60" : undefined}
+              >
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{addr.label}</Badge>
+                      {addr.isDefault && <Badge variant="success">Default</Badge>}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {!addr.isDefault && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={isSettingDefault}
+                          onClick={() => void handleSetDefault(addr.id)}
+                          className="h-8 gap-1 text-xs"
+                        >
+                          <Star className="h-3.5 w-3.5" />
+                          Set Default
+                        </Button>
+                      )}
                       <Button
                         type="button"
-                        size="sm"
+                        size="icon"
                         variant="ghost"
-                        disabled={isSettingDefault}
-                        onClick={() => void handleSetDefault(addr.id)}
-                        className="h-8 gap-1 text-xs"
+                        onClick={() => {
+                          setEditingAddress(addr);
+                          setDialogOpen(true);
+                        }}
+                        className="h-8 w-8"
+                        aria-label="Edit address"
                       >
-                        <Star className="h-3.5 w-3.5" />
-                        Set Default
+                        <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditingAddress(addr);
-                        setDialogOpen(true);
-                      }}
-                      className="h-8 w-8"
-                      aria-label="Edit address"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      disabled={isDeleting}
-                      onClick={() => void handleDelete(addr.id)}
-                      className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      aria-label="Delete address"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        disabled={isDeleting}
+                        onClick={() => void handleDelete(addr.id)}
+                        className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label="Delete address"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                <CardTitle className="pt-1 text-base">
-                  {addr.fullName}
-                </CardTitle>
-                <CardDescription>{addr.phone}</CardDescription>
-              </CardHeader>
-              <CardContent className="text-xs leading-relaxed text-muted-foreground">
-                <p className="text-foreground/90">{addr.addressLine}</p>
-                <p>
-                  {[addr.area, addr.upazila, addr.district, addr.division]
-                    .filter(Boolean)
-                    .join(", ")}
-                  {addr.postalCode ? ` - ${addr.postalCode}` : ""}
-                </p>
-                <p>{addr.country}</p>
-                {addr.landmark && (
-                  <p className="mt-1 italic">Landmark: {addr.landmark}</p>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                  <CardTitle className="pt-1 text-base">
+                    {addr.fullName}
+                  </CardTitle>
+                  <CardDescription>{addr.phone}</CardDescription>
+                </CardHeader>
+                <CardContent className="text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-foreground/90">{addr.addressLine}</p>
+                  <p>
+                    {[addr.area, addr.upazila, addr.district, addr.division]
+                      .filter(Boolean)
+                      .join(", ")}
+                    {addr.postalCode ? ` - ${addr.postalCode}` : ""}
+                  </p>
+                  <p>{addr.country}</p>
+                  {addr.landmark && (
+                    <p className="mt-1 italic">Landmark: {addr.landmark}</p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <PaginationBar
+            page={meta.page}
+            totalPages={meta.totalPage}
+            totalItems={meta.total}
+            isFetching={isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       <AddressFormDialog

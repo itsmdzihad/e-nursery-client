@@ -103,6 +103,33 @@ export const cartApi = baseApi.injectEndpoints({
       }),
       transformResponse: (res: ApiResponse<RawCartItem>) =>
         normalizeCartItem(res.data),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data: addedItem } = await queryFulfilled;
+          dispatch(
+            cartApi.util.updateQueryData("getMyCart", undefined, (draft) => {
+              const existingIdx = draft.items.findIndex(
+                (i) => i.id === addedItem.id || i.sizeId === addedItem.sizeId,
+              );
+              if (existingIdx >= 0) {
+                draft.items[existingIdx] = addedItem;
+              } else {
+                draft.items.push(addedItem);
+              }
+              draft.totalItems = draft.items.reduce(
+                (sum, i) => sum + i.quantity,
+                0,
+              );
+              draft.subtotal = draft.items.reduce(
+                (sum, i) => sum + i.size.price * i.quantity,
+                0,
+              );
+            }),
+          );
+        } catch {
+          // Handled by caller
+        }
+      },
       invalidatesTags: ["Cart"],
     }),
 
@@ -117,6 +144,29 @@ export const cartApi = baseApi.injectEndpoints({
       }),
       transformResponse: (res: ApiResponse<RawCartItem>) =>
         normalizeCartItem(res.data),
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          cartApi.util.updateQueryData("getMyCart", undefined, (draft) => {
+            const target = draft.items.find((i) => i.id === arg.itemId);
+            if (target) {
+              target.quantity = arg.quantity;
+              draft.totalItems = draft.items.reduce(
+                (sum, i) => sum + i.quantity,
+                0,
+              );
+              draft.subtotal = draft.items.reduce(
+                (sum, i) => sum + i.size.price * i.quantity,
+                0,
+              );
+            }
+          }),
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ["Cart"],
     }),
 
@@ -125,6 +175,26 @@ export const cartApi = baseApi.injectEndpoints({
         url: `/carts/me/items/${itemId}`,
         method: "DELETE",
       }),
+      async onQueryStarted(itemId, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          cartApi.util.updateQueryData("getMyCart", undefined, (draft) => {
+            draft.items = draft.items.filter((i) => i.id !== itemId);
+            draft.totalItems = draft.items.reduce(
+              (sum, i) => sum + i.quantity,
+              0,
+            );
+            draft.subtotal = draft.items.reduce(
+              (sum, i) => sum + i.size.price * i.quantity,
+              0,
+            );
+          }),
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ["Cart"],
     }),
 

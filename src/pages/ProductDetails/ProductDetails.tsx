@@ -10,15 +10,23 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
 import { useGetProductByIdQuery } from "@/store/features/catalog/productApi";
+import {
+  selectWishlistItems,
+  toggleWishlistItem,
+} from "@/store/features/wishlist/wishlistSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 const ProductDetails = () => {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const { data: product, isLoading, isError } = useGetProductByIdQuery(id, {
     skip: !id,
   });
+  const wishlistItems = useAppSelector(selectWishlistItems);
   const { addToCart, isMutating } = useCart();
 
   const [selectedSizeId, setSelectedSizeId] = useState<string>("");
@@ -37,9 +45,26 @@ const ProductDetails = () => {
   if (isLoading) {
     return (
       <main className="bg-white text-[#13231c]">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-center gap-3 px-4 py-24 text-[#6b6f68]">
-          <Loader2 className="size-6 animate-spin text-[#173f2d]" />
-          <span>Loading product details...</span>
+        <div className="mx-auto max-w-[1400px] px-4 py-12">
+          <Skeleton className="mb-8 h-4 w-48" />
+          <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr]">
+            <Skeleton className="aspect-square w-full rounded-lg" />
+            <div className="space-y-4">
+              <Skeleton className="h-7 w-32 rounded-full" />
+              <Skeleton className="h-10 w-3/4" />
+              <Skeleton className="h-9 w-28" />
+              <Skeleton className="h-5 w-44" />
+              <div className="flex gap-3 pt-4">
+                <Skeleton className="h-12 w-28" />
+                <Skeleton className="h-12 w-28" />
+              </div>
+              <Skeleton className="h-24 w-full" />
+              <div className="grid gap-3 pt-2 sm:grid-cols-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            </div>
+          </div>
         </div>
       </main>
     );
@@ -254,9 +279,32 @@ const ProductDetails = () => {
               </div>
             </div>
 
-            <button className="mt-5 inline-flex items-center gap-2 font-semibold text-[#173f2d]">
-              <Heart size={20} />
-              Add to wishlist
+            <button
+              type="button"
+              onClick={() =>
+                dispatch(
+                  toggleWishlistItem({
+                    productId: product.id,
+                    name: product.name,
+                    image: displayImage,
+                    price: displayPrice,
+                    categoryName: product.category?.name ?? undefined,
+                  }),
+                )
+              }
+              className="mt-5 inline-flex items-center gap-2 font-semibold text-[#173f2d] transition-colors hover:opacity-80"
+            >
+              <Heart
+                size={20}
+                className={
+                  wishlistItems.some((w) => w.productId === product.id)
+                    ? "fill-red-500 text-red-500"
+                    : ""
+                }
+              />
+              {wishlistItems.some((w) => w.productId === product.id)
+                ? "Saved to wishlist"
+                : "Add to wishlist"}
             </button>
           </div>
         </div>

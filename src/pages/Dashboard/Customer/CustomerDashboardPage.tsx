@@ -1,7 +1,6 @@
 import React from "react";
 import {
   CreditCard,
-  Loader2,
   MapPin,
   ShoppingBag,
   Sprout,
@@ -16,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useGetMyAddressesQuery } from "@/store/features/address/addressApi";
 import { selectCurrentUser } from "@/store/features/auth/authSlice";
 import { useGetMyOrdersQuery } from "@/store/features/order/orderApi";
@@ -73,11 +73,7 @@ const CustomerDashboardPage: React.FC = () => {
           <CardHeader className="pb-2">
             <CardDescription>My Orders</CardDescription>
             <CardTitle className="text-3xl">
-              {loadingOrders ? (
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              ) : (
-                totalOrders
-              )}
+              {loadingOrders ? <Skeleton className="h-8 w-16" /> : totalOrders}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
@@ -90,7 +86,7 @@ const CustomerDashboardPage: React.FC = () => {
             <CardDescription>Saved Addresses</CardDescription>
             <CardTitle className="text-3xl">
               {loadingAddresses ? (
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                <Skeleton className="h-8 w-16" />
               ) : (
                 addresses.length
               )}
@@ -106,7 +102,7 @@ const CustomerDashboardPage: React.FC = () => {
             <CardDescription>Paid Amount</CardDescription>
             <CardTitle className="text-3xl text-primary">
               {loadingPayments ? (
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                <Skeleton className="h-8 w-24" />
               ) : (
                 `৳${totalPaid.toLocaleString()}`
               )}
@@ -144,9 +140,22 @@ const CustomerDashboardPage: React.FC = () => {
         </CardHeader>
         <CardContent>
           {loadingOrders ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              Loading your orders...
+            <div className="space-y-3">
+              {[1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5"
+                >
+                  <div className="space-y-2">
+                    <Skeleton className="h-3 w-24" />
+                    <Skeleton className="h-4 w-56" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-5 w-16" />
+                    <Skeleton className="h-6 w-20 rounded-full" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : recentOrders.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">

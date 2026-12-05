@@ -22,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import { useGetProductsQuery } from "@/store/features/catalog/productApi";
 import {
@@ -56,29 +57,41 @@ const AdminOverviewPage: React.FC = () => {
 
   const {
     data: categories = [],
+    isLoading: loadingCategories,
     isFetching: fetchingCategories,
     refetch: refetchCategories,
   } = useGetCategoriesQuery();
   const {
     data: products = [],
+    isLoading: loadingProducts,
     isFetching: fetchingProducts,
     refetch: refetchProducts,
   } = useGetProductsQuery();
   const {
     data: ordersRes,
+    isLoading: loadingOrders,
     isFetching: fetchingOrders,
     refetch: refetchOrders,
   } = useGetAllOrdersQuery({ page: 1, limit: 100 });
   const {
     data: paymentsRes,
+    isLoading: loadingPayments,
     isFetching: fetchingPayments,
     refetch: refetchPayments,
   } = useGetAllPaymentsQuery({ page: 1, limit: 100 });
   const {
     data: usersRes,
+    isLoading: loadingUsers,
     isFetching: fetchingUsers,
     refetch: refetchUsers,
   } = useGetAllUsersQuery({ page: 1, limit: 100 });
+
+  const isInitialLoading =
+    loadingCategories ||
+    loadingProducts ||
+    loadingOrders ||
+    loadingPayments ||
+    loadingUsers;
 
   const isRefreshing =
     fetchingCategories ||
@@ -296,6 +309,40 @@ const AdminOverviewPage: React.FC = () => {
           title="Refresh dashboard analytics"
         />
       </div>
+
+      {isInitialLoading ? (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <Card key={`overview-kpi-skel-${idx}`}>
+                <CardHeader className="space-y-2 pb-2">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-8 w-36" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-3.5 w-44" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <Card key={`overview-panel-skel-${idx}`}>
+                <CardHeader className="space-y-2">
+                  <Skeleton className="h-5 w-48" />
+                  <Skeleton className="h-4 w-64" />
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <Skeleton className="h-3 w-full rounded-full" />
+                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-16 w-full" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Top KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -825,6 +872,8 @@ const AdminOverviewPage: React.FC = () => {
           );
         })}
       </div>
+        </>
+      )}
     </div>
   );
 };

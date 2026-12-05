@@ -1,5 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
 import type { ApiResponse } from "@/store/features/auth/authApi";
+import type { PaginationMeta } from "@/store/features/order/orderApi";
 import type { ApiCategory } from "./categoryApi";
 
 export interface ApiProductSize {
@@ -90,12 +91,47 @@ export interface UpdateProductArgs {
   sizes?: UpdateProductSizeInput[];
 }
 
+export interface PaginatedProductsResponse {
+  meta: PaginationMeta;
+  data: ApiProduct[];
+}
+
+export interface GetProductsPaginatedArgs {
+  page?: number;
+  limit?: number;
+  search?: string;
+  categoryId?: string;
+}
+
 export const productApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getProducts: builder.query<ApiProduct[], void>({
       query: () => "/products",
       transformResponse: (res: ApiResponse<RawProduct[]>) =>
         (res?.data ?? []).map(normalizeProduct),
+      providesTags: ["Product"],
+    }),
+
+    getPaginatedProducts: builder.query<
+      PaginatedProductsResponse,
+      GetProductsPaginatedArgs | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        params.set("page", String(args?.page ?? 1));
+        params.set("limit", String(args?.limit ?? 10));
+        if (args?.search?.trim()) params.set("search", args.search.trim());
+        if (args?.categoryId && args.categoryId !== "all") {
+          params.set("categoryId", args.categoryId);
+        }
+        return `/products?${params.toString()}`;
+      },
+      transformResponse: (
+        res: ApiResponse<{ meta: PaginationMeta; data: RawProduct[] }>,
+      ) => ({
+        meta: res?.data?.meta ?? { page: 1, limit: 10, total: 0, totalPage: 1 },
+        data: (res?.data?.data ?? []).map(normalizeProduct),
+      }),
       providesTags: ["Product"],
     }),
 
@@ -238,6 +274,7 @@ export const productApi = baseApi.injectEndpoints({
 
 export const {
   useGetProductsQuery,
+  useGetPaginatedProductsQuery,
   useGetProductByIdQuery,
   useGetProductsByCategoryQuery,
   useCreateProductMutation,

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CreditCard, Loader2 } from "lucide-react";
 import { RefreshButton } from "@/components/dashboard/RefreshButton";
+import { PaginationBar } from "@/components/shared/PaginationBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,20 +11,45 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { extractApiErrorMessage } from "@/store/features/auth/authApi";
+import { OrderPaymentStatus } from "@/store/features/order/orderApi";
 import {
   ApiPayment,
-  useGetMyPaymentsQuery,
+  useGetPaginatedMyPaymentsQuery,
   useProcessPaymentMutation,
 } from "@/store/features/payment/paymentApi";
 
+const STATUS_FILTERS: Array<"ALL" | OrderPaymentStatus> = [
+  "ALL",
+  "PAID",
+  "PENDING",
+  "UNPAID",
+  "FAILED",
+  "CANCELLED",
+];
+
 const CustomerPaymentsPage: React.FC = () => {
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<"ALL" | OrderPaymentStatus>(
+    "ALL",
+  );
+
   const {
-    data: payments = [],
+    data: paymentsRes,
     isLoading,
     isFetching,
     refetch,
-  } = useGetMyPaymentsQuery();
+  } = useGetPaginatedMyPaymentsQuery({
+    page,
+    limit: 8,
+    status: statusFilter === "ALL" ? undefined : statusFilter,
+  });
+
+  const payments = paymentsRes?.data ?? [];
+  const meta = paymentsRes?.meta ?? { page: 1, limit: 8, total: 0, totalPage: 1 };
+
   const [processPayment] = useProcessPaymentMutation();
 
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -70,21 +96,54 @@ const CustomerPaymentsPage: React.FC = () => {
       )}
 
       <Card>
-        <CardHeader>
-          <CardTitle>Transactions ({payments.length})</CardTitle>
-          <CardDescription>
-            Live payment statuses linked directly to your nursery orders
-          </CardDescription>
+        <CardHeader className="space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>Transactions ({meta.total})</CardTitle>
+              <CardDescription>
+                Live payment statuses linked directly to your nursery orders
+              </CardDescription>
+            </div>
+          </div>
+          <Tabs
+            value={statusFilter}
+            onValueChange={(v) => {
+              setPage(1);
+              setStatusFilter(v as "ALL" | OrderPaymentStatus);
+            }}
+          >
+            <TabsList className="h-auto flex-wrap justify-start gap-1">
+              {STATUS_FILTERS.map((st) => (
+                <TabsTrigger key={st} value={st} className="text-xs">
+                  {st}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              Loading payments...
+        <CardContent className="space-y-4">
+          {isLoading || isFetching ? (
+            <div className="space-y-3">
+              {[1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                    </div>
+                    <Skeleton className="h-3 w-56" />
+                  </div>
+                  <Skeleton className="h-6 w-20" />
+                </div>
+              ))}
             </div>
           ) : payments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
-              No payment records yet.
+              No payment records match this filter.
             </div>
           ) : (
             <div className="space-y-3">
@@ -156,6 +215,14 @@ const CustomerPaymentsPage: React.FC = () => {
               })}
             </div>
           )}
+
+          <PaginationBar
+            page={meta.page}
+            totalPages={meta.totalPage}
+            totalItems={meta.total}
+            isFetching={isFetching}
+            onPageChange={setPage}
+          />
         </CardContent>
       </Card>
     </div>

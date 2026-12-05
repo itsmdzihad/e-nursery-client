@@ -1,8 +1,11 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Flame,
   Heart,
   Lightbulb,
   MessageSquareText,
+  Package,
   Search,
   Sprout,
   Star,
@@ -10,13 +13,19 @@ import {
   Truck,
 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/components/shared/BrandLogo";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
 import {
   ApiProduct,
-  useGetProductsQuery,
+  useGetPaginatedProductsQuery,
 } from "@/store/features/catalog/productApi";
+import {
+  selectWishlistItems,
+  toggleWishlistItem,
+} from "@/store/features/wishlist/wishlistSlice";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 const heroImage =
   "https://images.unsplash.com/photo-1591857177580-dc82b9ac4e1e?auto=format&fit=crop&w=2200&q=85";
@@ -75,11 +84,36 @@ const Divider = () => (
 
 const Home = () => {
   const navigate = useNavigate();
-  const { data: products = [], isLoading: loadingProducts } =
-    useGetProductsQuery();
+  const dispatch = useAppDispatch();
+  const [bestPage, setBestPage] = useState(1);
+  const {
+    data: productsRes,
+    isLoading: loadingProducts,
+    isFetching: fetchingProducts,
+  } = useGetPaginatedProductsQuery({ page: bestPage, limit: 5 });
+  const bestSellingProducts = productsRes?.data ?? [];
+  const totalBestPages = Math.max(productsRes?.meta?.totalPage ?? 1, 1);
+
+  const wishlistItems = useAppSelector(selectWishlistItems);
   const { addToCart, isMutating } = useCart();
   const [cartNotice, setCartNotice] = useState<string | null>(null);
-  const bestSellingProducts = products.slice(0, 5);
+
+  const handleToggleWishlist = (
+    e: React.MouseEvent,
+    product: ApiProduct,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dispatch(
+      toggleWishlistItem({
+        productId: product.id,
+        name: product.name,
+        image: product.images[0] || "",
+        price: product.price,
+        categoryName: product.category?.name ?? undefined,
+      }),
+    );
+  };
 
   const handleCartAction = async (product: ApiProduct, goCheckout: boolean) => {
     setCartNotice(null);
@@ -144,73 +178,139 @@ const Home = () => {
           </p>
         )}
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-          {loadingProducts ? (
-            <p className="col-span-full py-10 text-center text-sm text-[#6b6f68]">
-              Loading nursery products...
-            </p>
+          {loadingProducts || (fetchingProducts && bestSellingProducts.length === 0) ? (
+            Array.from({ length: 5 }).map((_, idx) => (
+              <div
+                key={`home-skel-${idx}`}
+                className="flex min-h-[470px] flex-col rounded-lg border border-border bg-card p-4"
+              >
+                <Skeleton className="aspect-square w-full rounded-lg" />
+                <Skeleton className="mx-auto mt-4 h-5 w-3/4" />
+                <Skeleton className="mx-auto mt-auto h-5 w-1/3" />
+                <div className="mt-4 grid gap-2">
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              </div>
+            ))
           ) : bestSellingProducts.length === 0 ? (
             <p className="col-span-full py-10 text-center text-sm text-[#6b6f68]">
               No products available yet. Add products from the Admin Dashboard.
             </p>
           ) : (
-            bestSellingProducts.map((product) => (
-              <article
-                key={product.id}
-                className="group flex min-h-[470px] flex-col rounded-lg border border-[#d9ddd5] bg-white p-4 text-center shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl"
-              >
-                <a
-                  href={`/products/${product.id}`}
-                  className="relative aspect-square overflow-hidden rounded-lg bg-[#eef0e9]"
+            bestSellingProducts.map((product) => {
+              const isWishlisted = wishlistItems.some(
+                (w) => w.productId === product.id,
+              );
+              return (
+                <article
+                  key={product.id}
+                  className="group flex min-h-[470px] flex-col rounded-lg border border-[#d9ddd5] bg-white p-4 text-center shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl"
                 >
-                  {product.images[0] && (
-                    <img
-                      src={product.images[0]}
-                      alt={product.name}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    />
-                  )}
-                  <span className="absolute left-3 top-3 bg-red-600 px-3 py-1 text-xs font-bold text-white">
-                    LOOKING GOOD
-                  </span>
-                  <span className="absolute right-3 top-3 hidden rounded-lg bg-white p-3 shadow-md group-hover:block">
-                    <Heart size={20} />
-                  </span>
-                </a>
-                <a
-                  href={`/products/${product.id}`}
-                  className="mt-4 min-h-[54px] text-lg font-bold leading-tight"
-                >
-                  {product.name}
-                </a>
-                <p className="mt-auto pt-4 font-bold text-[#173f2d]">
-                  ৳{product.price.toLocaleString()}
-                </p>
-                <div className="mt-4 grid gap-2">
-                  <button
-                    type="button"
-                    disabled={isMutating}
-                    onClick={() => void handleCartAction(product, false)}
-                    className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  <Link
+                    to={`/products/${product.id}`}
+                    className="relative aspect-square overflow-hidden rounded-lg bg-[#eef0e9]"
                   >
-                    Add to Basket
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isMutating}
-                    onClick={() => void handleCartAction(product, true)}
-                    className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white disabled:opacity-50"
+                    {product.images[0] ? (
+                      <img
+                        src={product.images[0]}
+                        alt={product.name}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-muted-foreground">
+                        <Package className="size-10" />
+                      </div>
+                    )}
+                    <span className="absolute left-3 top-3 bg-red-600 px-3 py-1 text-xs font-bold text-white">
+                      LOOKING GOOD
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleWishlist(e, product)}
+                      aria-label={
+                        isWishlisted
+                          ? "Remove from wishlist"
+                          : "Add to wishlist"
+                      }
+                      className="absolute right-3 top-3 rounded-lg bg-white p-2.5 text-[#13231c] shadow-md transition-transform hover:scale-105"
+                    >
+                      <Heart
+                        size={18}
+                        className={
+                          isWishlisted ? "fill-red-500 text-red-500" : ""
+                        }
+                      />
+                    </button>
+                  </Link>
+                  <Link
+                    to={`/products/${product.id}`}
+                    className="mt-4 min-h-[54px] text-lg font-bold leading-tight"
                   >
-                    Buy Now
-                  </button>
-                </div>
-              </article>
-            ))
+                    {product.name}
+                  </Link>
+                  <p className="mt-auto pt-4 font-bold text-[#173f2d]">
+                    ৳{product.price.toLocaleString()}
+                  </p>
+                  <div className="mt-4 grid gap-2">
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => void handleCartAction(product, false)}
+                      className="w-full bg-[#173f2d] px-4 py-3 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      Add to Basket
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => void handleCartAction(product, true)}
+                      className="w-full border border-[#173f2d] px-4 py-3 text-xs font-bold text-[#173f2d] transition-colors hover:bg-[#173f2d] hover:text-white disabled:opacity-50"
+                    >
+                      Buy Now
+                    </button>
+                  </div>
+                </article>
+              );
+            })
           )}
         </div>
-        <div className="mt-5 flex justify-center gap-3">
-          <span className="size-2.5 rounded-full bg-[#404040]" />
-          <span className="size-2.5 rounded-full border-2 border-[#bdbdbd]" />
-          <span className="size-2.5 rounded-full border-2 border-[#bdbdbd]" />
+        <div className="mt-6 flex items-center justify-center gap-3">
+          <button
+            type="button"
+            disabled={bestPage <= 1 || fetchingProducts}
+            onClick={() => setBestPage((p) => Math.max(1, p - 1))}
+            aria-label="Previous best sellers"
+            className="grid size-8 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-40"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <div className="flex items-center gap-2">
+            {Array.from({ length: totalBestPages }, (_, idx) => idx + 1).map(
+              (dotPage) => (
+                <button
+                  key={dotPage}
+                  type="button"
+                  onClick={() => setBestPage(dotPage)}
+                  aria-label={`Show best sellers page ${dotPage}`}
+                  className={
+                    dotPage === bestPage
+                      ? "size-3 rounded-full bg-[#49d33f] transition-all"
+                      : "size-2.5 rounded-full border-2 border-[#bdbdbd] transition-all hover:border-[#49d33f]"
+                  }
+                />
+              ),
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={bestPage >= totalBestPages || fetchingProducts}
+            onClick={() => setBestPage((p) => Math.min(totalBestPages, p + 1))}
+            aria-label="Next best sellers"
+            className="grid size-8 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-40"
+          >
+            <ChevronRight size={16} />
+          </button>
         </div>
       </section>
 

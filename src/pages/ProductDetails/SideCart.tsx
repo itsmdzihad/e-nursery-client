@@ -2,6 +2,7 @@ import { Minus, Package, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
   SheetClose,
@@ -22,8 +23,16 @@ const SideCart: React.FC = () => {
   const dispatch = useAppDispatch();
   const drawerOpen = useAppSelector(selectCartDrawerOpen);
   const lastAddedSizeId = useAppSelector(selectLastAddedSizeId);
-  const { items, totalItems, subtotal, isMutating, updateQuantity, removeItem } =
-    useCart();
+  const {
+    items,
+    totalItems,
+    subtotal,
+    isLoading,
+    isFetching,
+    isMutating,
+    updateQuantity,
+    removeItem,
+  } = useCart();
   const [actionError, setActionError] = useState<string | null>(null);
 
   const handleClose = () => {
@@ -48,7 +57,26 @@ const SideCart: React.FC = () => {
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto py-4">
-          {items.length === 0 ? (
+          {items.length === 0 && (isLoading || isFetching) ? (
+            <div className="space-y-3">
+              {[1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex gap-3 rounded-xl border border-border p-3"
+                >
+                  <Skeleton className="size-20 shrink-0 rounded-lg" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-3 w-1/3" />
+                    <div className="flex items-center justify-between pt-1">
+                      <Skeleton className="h-7 w-20" />
+                      <Skeleton className="h-4 w-16" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
               <ShoppingBag className="size-10 text-primary/60" />
               <p>Your basket is currently empty.</p>

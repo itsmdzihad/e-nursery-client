@@ -1,5 +1,6 @@
 import { baseApi } from "@/store/api/baseApi";
 import type { ApiResponse } from "@/store/features/auth/authApi";
+import type { PaginationMeta } from "@/store/features/order/orderApi";
 
 export type AddressLabel = "HOME" | "OFFICE" | "OTHER";
 
@@ -37,12 +38,36 @@ export interface AddressPayload {
   isDefault?: boolean;
 }
 
+export interface PaginatedAddressesResponse {
+  meta: PaginationMeta;
+  data: ApiAddress[];
+}
+
 export const addressApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getMyAddresses: builder.query<ApiAddress[], void>({
       query: () => "/addresses/me",
       transformResponse: (res: ApiResponse<ApiAddress[]>) =>
         Array.isArray(res?.data) ? res.data : [],
+      providesTags: ["Address"],
+    }),
+
+    getPaginatedMyAddresses: builder.query<
+      PaginatedAddressesResponse,
+      { page?: number; limit?: number } | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        params.set("page", String(args?.page ?? 1));
+        params.set("limit", String(args?.limit ?? 6));
+        return `/addresses/me?${params.toString()}`;
+      },
+      transformResponse: (
+        res: ApiResponse<{ meta: PaginationMeta; data: ApiAddress[] }>,
+      ) => ({
+        meta: res?.data?.meta ?? { page: 1, limit: 6, total: 0, totalPage: 1 },
+        data: Array.isArray(res?.data?.data) ? res.data.data : [],
+      }),
       providesTags: ["Address"],
     }),
 
@@ -90,6 +115,7 @@ export const addressApi = baseApi.injectEndpoints({
 
 export const {
   useGetMyAddressesQuery,
+  useGetPaginatedMyAddressesQuery,
   useCreateAddressMutation,
   useUpdateAddressMutation,
   useSetDefaultAddressMutation,

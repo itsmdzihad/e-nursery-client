@@ -24,6 +24,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
 import {
   ApiAddress,
@@ -77,6 +78,7 @@ const CheckoutPage: React.FC = () => {
   const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [editingAddress, setEditingAddress] = useState<ApiAddress | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmittingFlow, setIsSubmittingFlow] = useState(false);
   const [pendingRetryOrder, setPendingRetryOrder] = useState<{
     orderId: string;
     paymentId?: string;
@@ -95,7 +97,10 @@ const CheckoutPage: React.FC = () => {
   }, [addresses, selectedAddressId]);
 
   const isPlacing =
-    isCreatingOrder || isCreatingPayment || isProcessingPayment;
+    isSubmittingFlow ||
+    isCreatingOrder ||
+    isCreatingPayment ||
+    isProcessingPayment;
   const total = subtotal + (items.length > 0 ? DELIVERY_FEE : 0);
 
   if (!isAuthenticated) {
@@ -170,6 +175,7 @@ const CheckoutPage: React.FC = () => {
   const handleRetryGateway = async () => {
     if (!pendingRetryOrder) return;
     setSubmitError(null);
+    setIsSubmittingFlow(true);
     try {
       const payment = pendingRetryOrder.paymentId
         ? { id: pendingRetryOrder.paymentId }
@@ -180,6 +186,7 @@ const CheckoutPage: React.FC = () => {
       }
       window.location.assign(session.url);
     } catch (err) {
+      setIsSubmittingFlow(false);
       setSubmitError(
         extractApiErrorMessage(err, "Unable to initiate online payment."),
       );
@@ -197,6 +204,7 @@ const CheckoutPage: React.FC = () => {
       return;
     }
 
+    setIsSubmittingFlow(true);
     let createdOrderId = "";
     let createdPaymentId = "";
 
@@ -224,6 +232,7 @@ const CheckoutPage: React.FC = () => {
       }
       window.location.assign(session.url);
     } catch (err) {
+      setIsSubmittingFlow(false);
       if (createdOrderId) {
         setPendingRetryOrder({
           orderId: createdOrderId,
@@ -257,7 +266,30 @@ const CheckoutPage: React.FC = () => {
           </Button>
         </div>
 
-        {pendingRetryOrder ? (
+        {isPlacing ? (
+          <Card className="border-primary/40 bg-primary/5">
+            <CardContent className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+              <div className="grid size-14 place-items-center rounded-full bg-primary/15 text-primary">
+                <Loader2 className="size-7 animate-spin" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-bold">
+                  {paymentMethod === "ONLINE"
+                    ? "Placing Order & Connecting to SSLCommerz..."
+                    : "Confirming Your Order..."}
+                </h2>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  Please wait while we finalize your order and redirect you
+                  cleanly. Do not close or refresh this window.
+                </p>
+              </div>
+              <div className="mt-2 w-full max-w-sm space-y-2">
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-4/5 mx-auto" />
+              </div>
+            </CardContent>
+          </Card>
+        ) : pendingRetryOrder ? (
           <Card className="border-amber-500/40 bg-amber-500/5">
             <CardHeader>
               <CardTitle>Order Created — Payment Needs Completion</CardTitle>
@@ -290,9 +322,40 @@ const CheckoutPage: React.FC = () => {
             </CardContent>
           </Card>
         ) : loadingCart || guestItems.length > 0 ? (
-          <div className="flex items-center justify-center gap-3 rounded-xl border border-border p-16 text-sm text-muted-foreground">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            <span>Preparing your live basket...</span>
+          <div className="grid gap-6 lg:grid-cols-[1.45fr_0.95fr]">
+            <div className="space-y-6">
+              <Card>
+                <CardHeader>
+                  <Skeleton className="h-6 w-44" />
+                  <Skeleton className="h-4 w-64" />
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2">
+                  <Skeleton className="h-32 w-full rounded-xl" />
+                  <Skeleton className="h-32 w-full rounded-xl" />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <Skeleton className="h-6 w-40" />
+                  <Skeleton className="h-4 w-72" />
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-2">
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                </CardContent>
+              </Card>
+            </div>
+            <Card className="h-fit">
+              <CardHeader>
+                <Skeleton className="h-6 w-36" />
+                <Skeleton className="h-4 w-48" />
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-11 w-full" />
+              </CardContent>
+            </Card>
           </div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border p-14 text-center">

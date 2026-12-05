@@ -26,6 +26,7 @@ import {
   selectCurrentUser,
   selectIsAuthenticated,
 } from "@/store/features/auth/authSlice";
+import { selectWishlistItems } from "@/store/features/wishlist/wishlistSlice";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 
 const megaMenus: Record<string, string[]> = {
@@ -57,7 +58,9 @@ const Navbar: React.FC = () => {
   const dispatch = useAppDispatch();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const currentUser = useAppSelector(selectCurrentUser);
+  const wishlistCount = useAppSelector(selectWishlistItems).length;
   const { totalItems, subtotal } = useCart();
+  const [searchTerm, setSearchTerm] = useState("");
   const { data: profileRes } = useGetMyProfileQuery(undefined, {
     skip: !isAuthenticated,
   });
@@ -90,6 +93,15 @@ const Navbar: React.FC = () => {
     setIsProfileMenuOpen(false);
     setIsMobileMenuOpen(false);
     navigate("/login");
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchTerm.trim();
+    setIsMobileMenuOpen(false);
+    navigate(
+      trimmed ? `/products?search=${encodeURIComponent(trimmed)}` : "/products",
+    );
   };
 
   const primaryLinks = [
@@ -151,11 +163,16 @@ const Navbar: React.FC = () => {
             {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
           </button>
           <Link
-            to="/"
+            to="/wishlist"
             aria-label="Wishlist"
-            className="grid size-10 place-items-center rounded-full transition-colors hover:bg-[#eef0e9] hover:text-[#173f2d]"
+            className="relative grid size-10 place-items-center rounded-full transition-colors hover:bg-[#eef0e9] hover:text-[#173f2d]"
           >
             <Heart size={24} strokeWidth={1.8} />
+            {wishlistCount > 0 && (
+              <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#173f2d] px-1 text-[10px] font-bold text-white">
+                {wishlistCount}
+              </span>
+            )}
           </Link>
           <Link
             to="/shopping-cart"
@@ -171,14 +188,19 @@ const Navbar: React.FC = () => {
               ৳{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </Link>
-          <form className="flex h-11 w-[250px] bg-[#f0f1ea]">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex h-11 w-[250px] bg-[#f0f1ea]"
+          >
             <input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
               className="min-w-0 flex-1 bg-transparent px-4 text-sm outline-none"
               type="search"
               placeholder="Search for products"
             />
             <button
-              className="grid w-12 place-items-center bg-[#173f2d] text-white"
+              className="grid w-12 place-items-center bg-[#173f2d] text-white transition-opacity hover:opacity-90"
               aria-label="Search"
               type="submit"
             >
@@ -270,6 +292,18 @@ const Navbar: React.FC = () => {
               )}
             </Link>
           )}
+          <Link
+            to="/wishlist"
+            aria-label="Wishlist"
+            className="relative grid size-9 place-items-center"
+          >
+            <Heart size={22} />
+            {wishlistCount > 0 && (
+              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#173f2d] px-1 text-[10px] font-bold text-white">
+                {wishlistCount}
+              </span>
+            )}
+          </Link>
           <Link to="/shopping-cart" aria-label="Cart" className="relative">
             <ShoppingBag size={24} />
             {totalItems > 0 && (
@@ -418,8 +452,13 @@ const Navbar: React.FC = () => {
             );
           })}
         </nav>
-        <form className="mx-auto flex max-w-[1400px] px-4 py-3 lg:hidden">
+        <form
+          onSubmit={handleSearchSubmit}
+          className="mx-auto flex max-w-[1400px] px-4 py-3 lg:hidden"
+        >
           <input
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
             className="min-w-0 flex-1 bg-white px-4 py-3 text-sm outline-none"
             type="search"
             placeholder="Search for products"

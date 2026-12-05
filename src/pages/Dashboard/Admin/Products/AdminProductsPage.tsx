@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { RefreshButton } from "@/components/dashboard/RefreshButton";
+import { PaginationBar } from "@/components/shared/PaginationBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -50,6 +52,7 @@ import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import {
   ApiProduct,
   useDeleteProductMutation,
+  useGetPaginatedProductsQuery,
   useGetProductsQuery,
 } from "@/store/features/catalog/productApi";
 import { ProductFormDialog } from "./ProductFormDialog";
@@ -62,23 +65,39 @@ const getProductStock = (product: ApiProduct) =>
     ? product.sizes.reduce((sum, size) => sum + size.quantity, 0)
     : (product.quantity ?? 0);
 
-const AdminProductsPage: React.FC = () => {
-  const {
-    data: products = [],
-    isLoading,
-    isFetching,
-    isError,
-    error,
-    refetch,
-  } = useGetProductsQuery();
-  const { data: categories = [] } = useGetCategoriesQuery();
-  const [deleteProduct, { isLoading: isDeleting }] =
-    useDeleteProductMutation();
+const PAGE_LIMIT = 9;
 
+const AdminProductsPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [stockFilter, setStockFilter] = useState<StockFilter>("all");
+  const [page, setPage] = useState(1);
   const [activeTab, setActiveTab] = useState("table");
+
+  const {
+    data: products = [],
+    isLoading: isLoadingAll,
+    isFetching: isFetchingAll,
+    isError: isAllError,
+    error: allError,
+    refetch: refetchAll,
+  } = useGetProductsQuery();
+  const {
+    data: paginatedRes,
+    isLoading: isLoadingPaginated,
+    isFetching: isFetchingPaginated,
+    isError: isPaginatedError,
+    error: paginatedError,
+    refetch: refetchPaginated,
+  } = useGetPaginatedProductsQuery({
+    page,
+    limit: PAGE_LIMIT,
+    search: search.trim() || undefined,
+    categoryId: categoryFilter,
+  });
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const [deleteProduct, { isLoading: isDeleting }] =
+    useDeleteProductMutation();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ApiProduct | null>(null);
@@ -86,7 +105,7 @@ const AdminProductsPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<ApiProduct | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const filteredProducts = useMemo(() => {
+  const stockFilteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
     return products.filter((prod) => {
       if (categoryFilter !== "all" && prod.categoryId !== categoryFilter) {
@@ -108,6 +127,38 @@ const AdminProductsPage: React.FC = () => {
       );
     });
   }, [products, search, categoryFilter, stockFilter]);
+
+  const usingBackendPagination = stockFilter === "all";
+  const displayedProducts = usingBackendPagination
+    ? (paginatedRes?.data ?? [])
+    : stockFilteredProducts.slice((page - 1) * PAGE_LIMIT, page * PAGE_LIMIT);
+
+  const activeMeta = usingBackendPagination
+    ? (paginatedRes?.meta ?? {
+        page: 1,
+        limit: PAGE_LIMIT,
+        total: 0,
+        totalPage: 1,
+      })
+    : {
+        page,
+        limit: PAGE_LIMIT,
+        total: stockFilteredProducts.length,
+        totalPage: Math.max(
+          Math.ceil(stockFilteredProducts.length / PAGE_LIMIT),
+          1,
+        ),
+      };
+
+  const isLoading = usingBackendPagination ? isLoadingPaginated : isLoadingAll;
+  const isFetching = usingBackendPagination
+    ? isFetchingPaginated
+    : isFetchingAll;
+  const isError = isPaginatedError || isAllError;
+  const error = paginatedError || allError;
+  const refetch = async () => {
+    await Promise.all([refetchAll(), refetchPaginated()]);
+  };
 
   const totalVariants = products.reduce((sum, p) => sum + p.sizes.length, 0);
   const totalUnits = products.reduce((sum, p) => sum + getProductStock(p), 0);
@@ -238,14 +289,23 @@ const AdminProductsPage: React.FC = () => {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setPage(1);
+                  setSearch(e.target.value);
+                }}
                 placeholder="Search products, notes, or sizes..."
                 className="h-10 pl-9 text-sm placeholder:text-muted-foreground"
               />
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <Select
+                value={categoryFilter}
+                onValueChange={(val) => {
+                  setPage(1);
+                  setCategoryFilter(val);
+                }}
+              >
                 <SelectTrigger className="w-full sm:w-52">
                   <SelectValue placeholder="Filter by category" />
                 </SelectTrigger>
@@ -261,7 +321,10 @@ const AdminProductsPage: React.FC = () => {
 
               <Select
                 value={stockFilter}
-                onValueChange={(val) => setStockFilter(val as StockFilter)}
+                onValueChange={(val) => {
+                  setPage(1);
+                  setStockFilter(val as StockFilter);
+                }}
               >
                 <SelectTrigger className="w-full sm:w-44">
                   <SelectValue placeholder="Stock status" />
@@ -277,22 +340,60 @@ const AdminProductsPage: React.FC = () => {
           </div>
         </CardHeader>
 
-        <CardContent>
-          {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              Loading products from backend...
-            </div>
+        <CardContent className="space-y-4">
+          {isLoading || isFetching ? (
+            activeTab === "grid" ? (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <Card key={`prod-grid-skel-${idx}`} className="overflow-hidden">
+                    <Skeleton className="h-44 w-full rounded-none" />
+                    <CardHeader className="space-y-2 pb-2">
+                      <Skeleton className="h-5 w-40" />
+                      <Skeleton className="h-3.5 w-28" />
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <Skeleton className="h-8 w-full" />
+                      <div className="flex gap-2">
+                        <Skeleton className="h-8 flex-1" />
+                        <Skeleton className="h-8 flex-1" />
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-xl border border-border p-4">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={`prod-table-skel-${idx}`}
+                    className="grid grid-cols-6 items-center gap-3 py-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Skeleton className="h-12 w-12 rounded-lg" />
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-4 w-28" />
+                        <Skeleton className="h-3 w-36" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-6 w-20" />
+                    <Skeleton className="h-5 w-16" />
+                    <Skeleton className="h-6 w-28" />
+                    <Skeleton className="h-6 w-24" />
+                    <Skeleton className="ml-auto h-8 w-20" />
+                  </div>
+                ))}
+              </div>
+            )
           ) : (
             <Tabs value={activeTab} onValueChange={setActiveTab}>
               <TabsList>
                 <TabsTrigger value="table">
                   <TableIcon className="h-4 w-4" />
-                  Table View ({filteredProducts.length})
+                  Table View ({activeMeta.total})
                 </TabsTrigger>
                 <TabsTrigger value="grid">
                   <LayoutGrid className="h-4 w-4" />
-                  Catalog Grid
+                  Catalog Grid ({activeMeta.total})
                 </TabsTrigger>
               </TabsList>
 
@@ -310,17 +411,17 @@ const AdminProductsPage: React.FC = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredProducts.length === 0 ? (
+                      {displayedProducts.length === 0 ? (
                         <TableRow>
                           <TableCell
                             colSpan={6}
                             className="py-10 text-center text-muted-foreground"
                           >
-                            No products found in the database.
+                            No products found matching your filters.
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filteredProducts.map((prod) => {
+                        displayedProducts.map((prod) => {
                           const totalStock = getProductStock(prod);
 
                           return (
@@ -422,13 +523,13 @@ const AdminProductsPage: React.FC = () => {
               </TabsContent>
 
               <TabsContent value="grid">
-                {filteredProducts.length === 0 ? (
+                {displayedProducts.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-                    No products found in the database.
+                    No products found matching your filters.
                   </div>
                 ) : (
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredProducts.map((prod) => {
+                    {displayedProducts.map((prod) => {
                       const totalStock = getProductStock(prod);
                       return (
                         <Card key={prod.id} className="overflow-hidden">
@@ -503,6 +604,14 @@ const AdminProductsPage: React.FC = () => {
               </TabsContent>
             </Tabs>
           )}
+
+          <PaginationBar
+            page={activeMeta.page}
+            totalPages={activeMeta.totalPage}
+            totalItems={activeMeta.total}
+            isFetching={isFetching}
+            onPageChange={setPage}
+          />
         </CardContent>
       </Card>
 

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { RefreshButton } from "@/components/dashboard/RefreshButton";
+import { PaginationBar } from "@/components/shared/PaginationBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { extractApiErrorMessage } from "@/store/features/auth/authApi";
@@ -161,10 +163,28 @@ const CustomerOrdersPage: React.FC = () => {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              Loading your orders...
+          {isLoading || isFetching ? (
+            <div className="space-y-3">
+              {[1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Skeleton className="h-4 w-20" />
+                      <Skeleton className="h-5 w-20 rounded-full" />
+                      <Skeleton className="h-5 w-24 rounded-full" />
+                    </div>
+                    <Skeleton className="h-4 w-64" />
+                    <Skeleton className="h-3 w-44" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-5 w-16" />
+                    <Skeleton className="h-8 w-20" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : orders.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-12 text-center">
@@ -273,33 +293,13 @@ const CustomerOrdersPage: React.FC = () => {
             </div>
           )}
 
-          {meta.totalPage > 1 && (
-            <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
-              <span>
-                Page {meta.page} of {meta.totalPage} ({meta.total} total)
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={page >= meta.totalPage}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={meta.page}
+            totalPages={meta.totalPage}
+            totalItems={meta.total}
+            isFetching={isFetching}
+            onPageChange={setPage}
+          />
         </CardContent>
       </Card>
 
