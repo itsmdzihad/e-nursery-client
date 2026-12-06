@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
 import {
   ApiProduct,
+  getStorefrontProductPrice,
   useGetPaginatedProductsQuery,
 } from "@/store/features/catalog/productApi";
 import {
@@ -109,7 +110,7 @@ const Home = () => {
         productId: product.id,
         name: product.name,
         image: product.images[0] || "",
-        price: product.price,
+        price: getStorefrontProductPrice(product),
         categoryName: product.category?.name ?? undefined,
       }),
     );
@@ -250,7 +251,7 @@ const Home = () => {
                     {product.name}
                   </Link>
                   <p className="mt-auto pt-4 font-bold text-[#173f2d]">
-                    ৳{product.price.toLocaleString()}
+                    ৳{getStorefrontProductPrice(product).toLocaleString()}
                   </p>
                   <div className="mt-4 grid gap-2">
                     <button

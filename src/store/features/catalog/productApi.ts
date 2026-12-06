@@ -49,6 +49,35 @@ const normalizeProduct = (raw: RawProduct): ApiProduct => ({
   })),
 });
 
+/** Lowest configured variant price across all sizes (matches backend base price). */
+export const getProductBasePrice = (
+  product: Pick<ApiProduct, "price" | "sizes">,
+): number => {
+  if (!product.sizes?.length) return Number(product.price) || 0;
+  const prices = product.sizes
+    .map((s) => Number(s.price))
+    .filter((p) => Number.isFinite(p) && p > 0);
+  return prices.length > 0 ? Math.min(...prices) : Number(product.price) || 0;
+};
+
+/** Picks the lowest-priced available size variant for quick Add to Basket / Buy Now. */
+export const getDefaultCartSize = (
+  product: Pick<ApiProduct, "sizes">,
+): ApiProductSize | undefined => {
+  if (!product.sizes?.length) return undefined;
+  const inStock = product.sizes.filter((s) => s.quantity > 0);
+  const pool = inStock.length > 0 ? inStock : product.sizes;
+  return [...pool].sort((a, b) => Number(a.price) - Number(b.price))[0];
+};
+
+/** Storefront card price matching the default variant added by Add to Basket. */
+export const getStorefrontProductPrice = (
+  product: Pick<ApiProduct, "price" | "sizes">,
+): number => {
+  const defaultSize = getDefaultCartSize(product);
+  return defaultSize ? Number(defaultSize.price) : getProductBasePrice(product);
+};
+
 export interface CreateProductSizeInput {
   clientId: string;
   name: string;
@@ -60,7 +89,7 @@ export interface CreateProductSizeInput {
 export interface CreateProductArgs {
   name: string;
   description: string;
-  price: number;
+  price?: number;
   categoryId: string;
   images: File[];
   sizes: CreateProductSizeInput[];
@@ -163,7 +192,7 @@ export const productApi = baseApi.injectEndpoints({
           JSON.stringify({
             name: name.trim(),
             description: description.trim(),
-            price: Number(price),
+            ...(price !== undefined ? { price: Number(price) } : {}),
             categoryId,
             sizes: sizes.map((s) => ({
               clientId: s.clientId,

@@ -4,7 +4,11 @@ import {
   selectCurrentUser,
   selectIsAuthenticated,
 } from "@/store/features/auth/authSlice";
-import { ApiProduct, ApiProductSize } from "@/store/features/catalog/productApi";
+import {
+  ApiProduct,
+  ApiProductSize,
+  getDefaultCartSize,
+} from "@/store/features/catalog/productApi";
 import {
   useAddItemToCartMutation,
   useClearCartMutation,
@@ -118,10 +122,7 @@ export const useCart = () => {
       quantity = 1,
       openDrawer = true,
     }: AddToCartArgs): Promise<CartActionResult> => {
-      const targetSize =
-        size ??
-        product.sizes.find((s) => s.quantity > 0) ??
-        product.sizes[0];
+      const targetSize = size ?? getDefaultCartSize(product);
 
       if (!targetSize) {
         return {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -81,7 +81,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [price, setPrice] = useState<number>(0);
   const [categoryId, setCategoryId] = useState("");
   const [commonSlots, setCommonSlots] = useState<UploadImageSlot[]>([]);
   const [sizes, setSizes] = useState<SizeDraft[]>([makeNewSizeDraft()]);
@@ -91,13 +90,19 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
   const [deletedSizeIds, setDeletedSizeIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const autoBasePrice = useMemo(() => {
+    const validPrices = sizes
+      .map((s) => Number(s.price))
+      .filter((p) => Number.isFinite(p) && p > 0);
+    return validPrices.length > 0 ? Math.min(...validPrices) : 0;
+  }, [sizes]);
+
   useEffect(() => {
     if (!open) return;
 
     if (editingProduct) {
       setName(editingProduct.name);
       setDescription(editingProduct.description ?? "");
-      setPrice(Number(editingProduct.price) || 0);
       setCategoryId(editingProduct.categoryId ?? "");
       setCommonSlots(
         editingProduct.images.slice(0, 3).map((url, idx) => ({
@@ -129,7 +134,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
       const initialSize = makeNewSizeDraft();
       setName("");
       setDescription("");
-      setPrice(0);
       setCategoryId(categories[0]?.id ?? "");
       setCommonSlots([]);
       setSizes([initialSize]);
@@ -159,7 +163,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
   };
 
   const addSizeRow = () => {
-    const nextSize = makeNewSizeDraft(price || 0);
+    const nextSize = makeNewSizeDraft(0);
     setSizes((prev) => [...prev, nextSize]);
     // Auto-collapse previous size boxes and focus the newly added box.
     setExpandedSizeIds({ [nextSize.id]: true });
@@ -198,10 +202,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
       setError("Please select a category for this product.");
       return;
     }
-    if (Number(price) <= 0) {
-      setError("Base price must be greater than 0.");
-      return;
-    }
 
     const validSizes = sizes.filter((s) => s.name.trim().length > 0);
     if (validSizes.length === 0) {
@@ -211,6 +211,19 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
       setError("Add at least one size variant (e.g. 2-3 ft).");
       return;
     }
+
+    const invalidPriceSize = validSizes.find(
+      (s) => !Number.isFinite(Number(s.price)) || Number(s.price) <= 0,
+    );
+    if (invalidPriceSize) {
+      setExpandedSizeIds({ [invalidPriceSize.id]: true });
+      setError(
+        `Enter a valid price greater than 0 for size "${invalidPriceSize.name.trim()}".`,
+      );
+      return;
+    }
+
+    const lowestSizePrice = Math.min(...validSizes.map((s) => Number(s.price)));
 
     try {
       if (!editingProduct) {
@@ -226,14 +239,14 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
         await createProduct({
           name,
           description,
-          price: Number(price),
+          price: lowestSizePrice,
           categoryId,
           images: commonFiles,
           sizes: validSizes.map((s) => ({
             clientId: s.id,
             name: s.name,
             quantity: Number(s.quantity),
-            price: Number(s.price) || Number(price),
+            price: Number(s.price),
             files: s.slots
               .map((slot) => slot.file)
               .filter((f): f is File => Boolean(f)),
@@ -267,7 +280,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                 id: s.id,
                 name: s.name,
                 quantity: Number(s.quantity),
-                price: Number(s.price) || Number(price),
+                price: Number(s.price),
                 files: s.slots
                   .map((slot) => slot.file)
                   .filter((f): f is File => Boolean(f)),
@@ -281,7 +294,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                 id: s.id,
                 name: s.name,
                 quantity: Number(s.quantity),
-                price: Number(s.price) || Number(price),
+                price: Number(s.price),
                 files: s.slots
                   .map((slot) => slot.file)
                   .filter((f): f is File => Boolean(f)),
@@ -293,7 +306,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
           productId: editingProduct.id,
           name,
           description,
-          price: Number(price),
+          price: lowestSizePrice,
           categoryId,
           images: replacedImages.length > 0 ? replacedImages : undefined,
           sizes: sizeActions.length > 0 ? sizeActions : undefined,
@@ -351,16 +364,20 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="prod-price">Base Price (৳) *</Label>
-              <Input
-                id="prod-price"
-                type="number"
-                min={1}
-                value={price || ""}
-                onChange={(e) => setPrice(Number(e.target.value))}
-                placeholder="9500"
-                className="h-10 text-sm placeholder:text-muted-foreground"
-              />
+              <Label>Base Price (Auto · Lowest Size)</Label>
+              <div className="flex h-10 items-center justify-between rounded-md border border-border bg-muted/40 px-3 text-sm">
+                <span className="font-semibold text-primary">
+                  {autoBasePrice > 0
+                    ? `৳${autoBasePrice.toLocaleString()}`
+                    : "Derived from size prices"}
+                </span>
+                <Badge variant="outline" className="text-[10px]">
+                  Auto
+                </Badge>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Automatically chosen from the lowest price across added sizes.
+              </p>
             </div>
           </div>
 
@@ -514,10 +531,10 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <Label className="text-xs">Size Price (৳)</Label>
+                            <Label className="text-xs">Size Price (৳) *</Label>
                             <Input
                               type="number"
-                              min={0}
+                              min={1}
                               value={size.price || ""}
                               onChange={(e) =>
                                 updateSizeField(

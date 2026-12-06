@@ -17,6 +17,7 @@ import { useCart } from "@/hooks/useCart";
 import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import {
   ApiProduct,
+  getStorefrontProductPrice,
   useGetPaginatedProductsQuery,
 } from "@/store/features/catalog/productApi";
 import {
@@ -131,7 +132,7 @@ const Product = () => {
         productId: product.id,
         name: product.name,
         image: product.images[0] || "",
-        price: product.price,
+        price: getStorefrontProductPrice(product),
         categoryName: product.category?.name ?? undefined,
       }),
     );
@@ -445,7 +446,7 @@ const Product = () => {
                       {product.name}
                     </Link>
                     <p className="mt-auto pt-5 font-bold text-[#173f2d]">
-                      ৳{product.price.toLocaleString()}
+                      ৳{getStorefrontProductPrice(product).toLocaleString()}
                     </p>
                     <div className="mt-4 grid gap-2">
                       <button

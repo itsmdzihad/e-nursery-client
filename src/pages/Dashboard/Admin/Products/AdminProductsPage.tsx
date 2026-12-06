@@ -51,6 +51,7 @@ import { extractApiErrorMessage } from "@/store/features/auth/authApi";
 import { useGetCategoriesQuery } from "@/store/features/catalog/categoryApi";
 import {
   ApiProduct,
+  getProductBasePrice,
   useDeleteProductMutation,
   useGetPaginatedProductsQuery,
   useGetProductsQuery,
@@ -459,7 +460,7 @@ const AdminProductsPage: React.FC = () => {
                                 )}
                               </TableCell>
                               <TableCell className="font-semibold text-primary">
-                                ৳{prod.price.toLocaleString()}
+                                ৳{getProductBasePrice(prod).toLocaleString()}
                               </TableCell>
                               <TableCell>
                                 <div className="flex flex-wrap gap-1">
@@ -556,7 +557,7 @@ const AdminProductsPage: React.FC = () => {
                                 {prod.name}
                               </CardTitle>
                               <span className="shrink-0 font-bold text-primary">
-                                ৳{prod.price.toLocaleString()}
+                                ৳{getProductBasePrice(prod).toLocaleString()}
                               </span>
                             </div>
                             <CardDescription>

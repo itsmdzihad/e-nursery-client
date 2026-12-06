@@ -1,5 +1,7 @@
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   Loader2,
   Minus,
@@ -8,11 +10,14 @@ import {
   ShieldCheck,
   Truck,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/useCart";
-import { useGetProductByIdQuery } from "@/store/features/catalog/productApi";
+import {
+  getStorefrontProductPrice,
+  useGetProductByIdQuery,
+} from "@/store/features/catalog/productApi";
 import {
   selectWishlistItems,
   toggleWishlistItem,
@@ -30,17 +35,47 @@ const ProductDetails = () => {
   const { addToCart, isMutating } = useCart();
 
   const [selectedSizeId, setSelectedSizeId] = useState<string>("");
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [cartNotice, setCartNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (product?.sizes?.length) {
-      setSelectedSizeId(product.sizes[0].id);
-    } else {
-      setSelectedSizeId("");
-    }
+    setSelectedSizeId("");
+    setActiveImageIndex(0);
     setQuantity(1);
   }, [product]);
+
+  const activeSize = useMemo(
+    () =>
+      selectedSizeId
+        ? product?.sizes.find((s) => s.id === selectedSizeId)
+        : undefined,
+    [product, selectedSizeId],
+  );
+
+  const galleryImages = useMemo(() => {
+    if (!product) return [];
+    const showSizeGallery = Boolean(
+      activeSize && activeSize.images.length > 0,
+    );
+    const sourceUrls = showSizeGallery
+      ? activeSize!.images
+      : (product.images ?? []);
+    const tag = showSizeGallery ? activeSize!.name : "Default";
+
+    const seen = new Set<string>();
+    return sourceUrls
+      .filter((url) => {
+        if (!url || seen.has(url)) return false;
+        seen.add(url);
+        return true;
+      })
+      .map((url, idx) => ({
+        url,
+        tag,
+        alt: `${product.name} - ${tag} view ${idx + 1}`,
+      }));
+  }, [product, activeSize]);
 
   if (isLoading) {
     return (
@@ -89,17 +124,25 @@ const ProductDetails = () => {
     );
   }
 
-  const activeSize =
-    product.sizes.find((s) => s.id === selectedSizeId) ?? product.sizes[0];
-  const displayPrice = activeSize ? activeSize.price : product.price;
-  const displayImage =
-    activeSize?.images[0] || product.images[0] || "";
-  const availableStock = activeSize
-    ? activeSize.quantity
-    : (product.quantity ?? 0);
+  const displayPrice = activeSize
+    ? activeSize.price
+    : getStorefrontProductPrice(product);
+  const safeImageIndex =
+    activeImageIndex < galleryImages.length ? activeImageIndex : 0;
+  const currentGalleryItem = galleryImages[safeImageIndex];
+  const displayImage = currentGalleryItem?.url || "";
+  const totalProductStock =
+    product.sizes.length > 0
+      ? product.sizes.reduce((sum, s) => sum + s.quantity, 0)
+      : (product.quantity ?? 0);
+  const availableStock = activeSize ? activeSize.quantity : totalProductStock;
 
   const handleBasketAction = async (goCheckout: boolean) => {
     if (!product) return;
+    if (product.sizes.length > 0 && !activeSize) {
+      setCartNotice("Please select a size first.");
+      return;
+    }
     setCartNotice(null);
     const res = await addToCart({
       product,
@@ -132,16 +175,81 @@ const ProductDetails = () => {
         </div>
 
         <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr]">
-          <div className="rounded-lg border border-[#d9ddd5] bg-[#f7f8f3] p-5 dark:border-[#315341] dark:bg-[#14241d]">
-            {displayImage ? (
-              <img
-                src={displayImage}
-                alt={product.name}
-                className="aspect-square w-full rounded-lg object-cover shadow-xl"
-              />
-            ) : (
-              <div className="grid aspect-square w-full place-items-center rounded-lg bg-muted text-muted-foreground">
-                <Package className="size-16" />
+          <div className="space-y-4 rounded-lg border border-[#d9ddd5] bg-[#f7f8f3] p-5 dark:border-[#315341] dark:bg-[#14241d]">
+            <div className="relative overflow-hidden rounded-lg bg-[#eef0e9] dark:bg-[#0d1914]">
+              {displayImage ? (
+                <img
+                  src={displayImage}
+                  alt={currentGalleryItem?.alt || product.name}
+                  className="aspect-square w-full rounded-lg object-cover shadow-xl"
+                />
+              ) : (
+                <div className="grid aspect-square w-full place-items-center rounded-lg bg-muted text-muted-foreground">
+                  <Package className="size-16" />
+                </div>
+              )}
+
+              {galleryImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((prev) =>
+                        prev <= 0 ? galleryImages.length - 1 : prev - 1,
+                      )
+                    }
+                    aria-label="Previous image"
+                    className="absolute left-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-[#13231c] shadow-md transition hover:scale-105 hover:bg-white dark:bg-[#0d1914]/90 dark:text-[#eef7ef] dark:hover:bg-[#14241d]"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((prev) =>
+                        prev >= galleryImages.length - 1 ? 0 : prev + 1,
+                      )
+                    }
+                    aria-label="Next image"
+                    className="absolute right-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-[#13231c] shadow-md transition hover:scale-105 hover:bg-white dark:bg-[#0d1914]/90 dark:text-[#eef7ef] dark:hover:bg-[#14241d]"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                  <span className="absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
+                    {currentGalleryItem?.tag} · {safeImageIndex + 1}/
+                    {galleryImages.length}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {galleryImages.length > 1 && (
+              <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-6">
+                {galleryImages.map((img, idx) => {
+                  const isActive = idx === safeImageIndex;
+                  return (
+                    <button
+                      key={`${img.url}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveImageIndex(idx)}
+                      aria-label={`View image ${idx + 1} (${img.tag})`}
+                      className={`group relative aspect-square overflow-hidden rounded-lg border-2 bg-[#eef0e9] transition-all dark:bg-[#0d1914] ${
+                        isActive
+                          ? "border-[#173f2d] ring-2 ring-[#49d33f]/50 dark:border-[#63d857]"
+                          : "border-transparent opacity-75 hover:border-[#173f2d]/40 hover:opacity-100 dark:hover:border-[#63d857]/40"
+                      }`}
+                    >
+                      <img
+                        src={img.url}
+                        alt={img.alt}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 py-0.5 text-[10px] font-medium text-white">
+                        {img.tag}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -190,9 +298,15 @@ const ProductDetails = () => {
                         key={size.id}
                         type="button"
                         onClick={() => {
-                          setSelectedSizeId(size.id);
+                          const nextId =
+                            selectedSizeId === size.id ? "" : size.id;
+                          setSelectedSizeId(nextId);
+                          setActiveImageIndex(0);
+                          const nextStock = nextId
+                            ? size.quantity
+                            : totalProductStock;
                           setQuantity((q) =>
-                            size.quantity > 0 ? Math.min(q, size.quantity) : 1,
+                            nextStock > 0 ? Math.min(q, nextStock) : 1,
                           );
                           setCartNotice(null);
                         }}

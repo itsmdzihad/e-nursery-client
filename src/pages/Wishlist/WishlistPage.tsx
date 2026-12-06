@@ -4,7 +4,10 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/hooks/useCart";
-import { useGetProductsQuery } from "@/store/features/catalog/productApi";
+import {
+  getStorefrontProductPrice,
+  useGetProductsQuery,
+} from "@/store/features/catalog/productApi";
 import {
   clearWishlist,
   removeWishlistItem,
@@ -84,7 +87,13 @@ const WishlistPage: React.FC = () => {
           </div>
         ) : (
           <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {wishlistItems.map((item) => (
+            {wishlistItems.map((item) => {
+              const liveProduct = products.find((p) => p.id === item.productId);
+              const displayPrice = liveProduct
+                ? getStorefrontProductPrice(liveProduct)
+                : item.price;
+
+              return (
               <Card key={item.productId} className="overflow-hidden">
                 <Link
                   to={`/products/${item.productId}`}
@@ -116,7 +125,7 @@ const WishlistPage: React.FC = () => {
                       {item.name}
                     </Link>
                     <p className="mt-1 font-bold text-[#173f2d] dark:text-[#63d857]">
-                      ৳{item.price.toLocaleString()}
+                      ৳{displayPrice.toLocaleString()}
                     </p>
                   </div>
 
@@ -150,7 +159,8 @@ const WishlistPage: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

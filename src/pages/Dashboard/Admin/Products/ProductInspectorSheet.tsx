@@ -13,6 +13,7 @@ import {
 import { extractApiErrorMessage } from "@/store/features/auth/authApi";
 import {
   ApiProduct,
+  getProductBasePrice,
   useDeleteProductSizeMutation,
   useGetProductByIdQuery,
 } from "@/store/features/catalog/productApi";
@@ -115,9 +116,11 @@ export const ProductInspectorSheet: React.FC<ProductInspectorSheetProps> = ({
 
           <div className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 p-4">
             <div>
-              <p className="text-xs text-muted-foreground">Base Price</p>
+              <p className="text-xs text-muted-foreground">
+                Base Price (Lowest Size)
+              </p>
               <p className="text-2xl font-bold text-primary">
-                ৳{liveProduct.price.toLocaleString()}
+                ৳{getProductBasePrice(liveProduct).toLocaleString()}
               </p>
             </div>
             <Button

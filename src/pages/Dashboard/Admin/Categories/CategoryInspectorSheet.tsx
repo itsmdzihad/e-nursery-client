@@ -16,7 +16,10 @@ import {
   useGetCategoryChildrenQuery,
   useGetSingleCategoryQuery,
 } from "@/store/features/catalog/categoryApi";
-import { useGetProductsByCategoryQuery } from "@/store/features/catalog/productApi";
+import {
+  getProductBasePrice,
+  useGetProductsByCategoryQuery,
+} from "@/store/features/catalog/productApi";
 
 interface CategoryInspectorSheetProps {
   category: ApiCategory | null;
@@ -176,7 +179,7 @@ export const CategoryInspectorSheet: React.FC<CategoryInspectorSheetProps> = ({
                       </div>
                     </div>
                     <span className="shrink-0 text-sm font-semibold text-primary">
-                      ৳{product.price.toLocaleString()}
+                      ৳{getProductBasePrice(product).toLocaleString()}
                     </span>
                   </div>
                 ))}
